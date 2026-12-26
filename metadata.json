@@ -1,0 +1,6 @@
+{
+  "name": "ساحة الأسئلة",
+  "description": "منصة اختبارات وتحديات معرفية في أشهر ألعاب الفيديو — اختر لعبتك وأجب عن 30 سؤالاً لتكتشف مستواك الحقيقي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

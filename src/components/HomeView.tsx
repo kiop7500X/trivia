@@ -1,0 +1,278 @@
+import { useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Trophy } from 'lucide-react';
+import { GAMES } from '../data/games';
+import { GAME_EN_META, getCategoryLabel, UI_COPY } from '../i18n';
+import type { GameCategory, GameDefinition, Language, StatsMap } from '../types';
+import { GameCover } from './GameCover';
+
+interface HomeViewProps {
+  stats: StatsMap;
+  lang: Language;
+  onSelectGame: (game: GameDefinition) => void;
+  onOpenRecords: () => void;
+}
+
+const FILTER_IDS: Array<'all' | GameCategory> = [
+  'all',
+  'survival',
+  'platformer',
+  'competitive',
+  'strategy',
+  'horror',
+];
+
+export function HomeView({ stats, lang, onSelectGame, onOpenRecords }: HomeViewProps) {
+  const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
+  const t = UI_COPY[lang];
+  const ForwardArrow = lang === 'ar' ? ArrowLeft : ArrowRight;
+
+  const filteredGames = useMemo(() => {
+    if (activeCategory === 'all') return GAMES;
+    return GAMES.filter((game) => game.category === activeCategory);
+  }, [activeCategory]);
+
+  const totalQuestions = useMemo(
+    () => GAMES.reduce((sum, g) => sum + g.questions.length, 0),
+    []
+  );
+
+  const summary = useMemo(() => {
+    const entries = Object.values(stats);
+    const gamesPlayed = entries.length;
+    const avgBest =
+      gamesPlayed > 0
+        ? Math.round(entries.reduce((sum, s) => sum + s.bestPercentage, 0) / gamesPlayed)
+        : null;
+    return { gamesPlayed, avgBest };
+  }, [stats]);
+
+  const scrollToCatalog = () => {
+    const el = document.getElementById('games-catalog');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 lg:px-8 lg:pt-14">
+      {/* Focused Hero Section */}
+      <section className="animate-fade-up border-b border-slate-200 pb-12 dark:border-white/8">
+        <div className="max-w-3xl">
+          <p className="mb-3 text-sm font-semibold text-amber-600 dark:text-amber-400">
+            {t.heroKicker}
+          </p>
+          <h1 className="font-display text-balance text-3xl font-bold leading-tight text-slate-900 dark:text-slate-50 sm:text-5xl">
+            {t.heroTitle}
+          </h1>
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600 dark:text-slate-400 sm:text-lg">
+            {t.heroSubtitle}
+          </p>
+
+          <div className="mt-7 flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={scrollToCatalog}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 transition-colors duration-150 hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>{t.browseGames}</span>
+              <ForwardArrow className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenRecords}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-800 transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/12 dark:bg-white/4 dark:text-slate-200 dark:hover:border-white/20 dark:hover:bg-white/8 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trophy className="h-4 w-4 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+              <span>{t.myRecords}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Clean 4-column unboxed KPI strip */}
+        <div className="mt-10 grid grid-cols-2 gap-x-8 gap-y-5 border-t border-slate-200 pt-7 dark:border-white/8 sm:grid-cols-4">
+          <div>
+            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
+              {GAMES.length}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statGames}</p>
+          </div>
+          <div>
+            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
+              {totalQuestions}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statQuestions}</p>
+          </div>
+          <div>
+            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
+              {summary.gamesPlayed} / {GAMES.length}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statPlayed}</p>
+          </div>
+          <div>
+            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
+              {summary.avgBest !== null ? `${summary.avgBest}%` : '—'}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statAvg}</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Games Catalog */}
+      <section id="games-catalog" className="scroll-mt-24 pt-12">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-50">
+              {t.catalogTitle}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              {t.catalogSubtitle}
+            </p>
+          </div>
+
+          {/* Interactive category filter controls */}
+          <div
+            role="tablist"
+            aria-label={t.catalogTitle}
+            className="flex items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-white/6 dark:bg-[#151921]"
+          >
+            {FILTER_IDS.map((catId) => {
+              const isActive = activeCategory === catId;
+              return (
+                <button
+                  key={catId}
+                  role="tab"
+                  aria-selected={isActive}
+                  type="button"
+                  onClick={() => setActiveCategory(catId)}
+                  className={`whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-amber-600 shadow-sm dark:bg-[#232A38] dark:text-amber-400 dark:shadow-none'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {getCategoryLabel(catId, lang, GAMES.length)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 4-column desktop grid */}
+        <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {filteredGames.map((game) => {
+            const gameStats = stats[game.id];
+            const enMeta = GAME_EN_META[game.id];
+            const displayTitle = lang === 'en' ? game.titleEn : game.titleAr;
+            const secondaryTitle = lang === 'en' ? game.titleAr : game.titleEn;
+            const displayCategory =
+              lang === 'en' ? (enMeta?.categoryLabel ?? game.categoryLabel) : game.categoryLabel;
+            const displayDesc =
+              lang === 'en' ? (enMeta?.description ?? game.description) : game.description;
+
+            return (
+              <button
+                key={game.id}
+                type="button"
+                onClick={() => onSelectGame(game)}
+                className={`group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-500/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/8 dark:bg-[#151921] dark:hover:border-amber-400/45 dark:hover:bg-[#191E28] dark:hover:shadow-none cursor-pointer ${
+                  lang === 'ar' ? 'text-right' : 'text-left'
+                }`}
+              >
+                <GameCover game={game} className="aspect-[4/3] w-full">
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent dark:from-[#151921]/85" />
+                </GameCover>
+
+                <div className="flex flex-1 flex-col p-4">
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    <span>{displayCategory}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{t.questionsUnit(game.questions.length)}</span>
+                  </div>
+
+                  <h3 className="font-display mt-1.5 text-lg font-bold text-slate-900 transition-colors group-hover:text-amber-600 dark:text-slate-50 dark:group-hover:text-amber-300">
+                    {displayTitle}
+                  </h3>
+                  <p className="font-mono text-[11px] text-slate-500">{secondaryTitle}</p>
+
+                  <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                    {displayDesc}
+                  </p>
+
+                  <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs dark:border-white/6 mt-4">
+                    {gameStats ? (
+                      <span className="tabular-nums font-medium text-emerald-600 dark:text-emerald-400">
+                        {t.bestLabel} {gameStats.bestScore}/{gameStats.bestTotal} ({gameStats.bestPercentage}%)
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 dark:text-slate-500">{t.notPlayed}</span>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1 font-semibold text-amber-600 transition-transform duration-150 dark:text-amber-400 ${
+                        lang === 'ar'
+                          ? 'group-hover:-translate-x-0.5'
+                          : 'group-hover:translate-x-0.5'
+                      }`}
+                    >
+                      <span>{t.startShort}</span>
+                      <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* How It Works Section */}
+      <section
+        id="how-it-works"
+        className="scroll-mt-24 mt-20 border-t border-slate-200 pt-12 dark:border-white/8"
+      >
+        <div className="max-w-xl">
+          <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-50">
+            {t.howTitle}
+          </h2>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+            {t.howSubtitle}
+          </p>
+        </div>
+
+        <div className="mt-8 grid grid-cols-1 gap-8 md:grid-cols-3">
+          <div className="border-t border-slate-200 pt-5 dark:border-white/10">
+            <p className="font-mono tabular-nums text-xs font-semibold text-amber-600 dark:text-amber-400">
+              01.
+            </p>
+            <h3 className="font-display mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+              {t.step1Title}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              {t.step1Body}
+            </p>
+          </div>
+          <div className="border-t border-slate-200 pt-5 dark:border-white/10">
+            <p className="font-mono tabular-nums text-xs font-semibold text-amber-600 dark:text-amber-400">
+              02.
+            </p>
+            <h3 className="font-display mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+              {t.step2Title}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              {t.step2Body}
+            </p>
+          </div>
+          <div className="border-t border-slate-200 pt-5 dark:border-white/10">
+            <p className="font-mono tabular-nums text-xs font-semibold text-amber-600 dark:text-amber-400">
+              03.
+            </p>
+            <h3 className="font-display mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+              {t.step3Title}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              {t.step3Body}
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
