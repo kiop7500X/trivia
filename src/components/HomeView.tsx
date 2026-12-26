@@ -8,6 +8,7 @@ import {
   Gauge,
   Grid2X2,
   Layers,
+  Pickaxe,
   Sparkles,
   Trophy,
   Zap,
@@ -20,9 +21,11 @@ import { GameCover } from './GameCover';
 interface HomeViewProps {
   stats: StatsMap;
   miniGameBests: MiniGameBestMap;
+  krillionBests: Record<string, number>;
   lang: Language;
   onSelectGame: (game: GameDefinition) => void;
   onOpenMiniGame: (id?: MiniGameId) => void;
+  onOpenKrillion: (gameId?: string) => void;
   onOpenShooter: () => void;
   onOpenRecords: () => void;
 }
@@ -54,9 +57,11 @@ const MINI_BUTTONS: Array<{
 export function HomeView({
   stats,
   miniGameBests,
+  krillionBests,
   lang,
   onSelectGame,
   onOpenMiniGame,
+  onOpenKrillion,
   onOpenShooter,
   onOpenRecords,
 }: HomeViewProps) {
@@ -122,6 +127,15 @@ export function HomeView({
             >
               <Crosshair className="h-4 w-4" aria-hidden="true" />
               <span>{t.shooterBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenKrillion()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-stone-900 px-5 py-2.5 text-sm font-bold text-amber-300 ring-1 ring-amber-500/40 transition-colors duration-150 hover:bg-stone-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Pickaxe className="h-4 w-4" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'كريليون (الحفّار)' : 'Krillion Miner'}</span>
             </button>
 
             <button
@@ -214,6 +228,59 @@ export function HomeView({
                     {bestVal !== undefined ? `${mt.best} ${bestVal} ${meta.unit}` : mt.noRecord}
                   </p>
                 </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Krillion / Minerle Quick Strip for all 20 games */}
+      <section className="border-b border-slate-200 py-10 dark:border-white/8">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-display flex items-center gap-2 text-xl font-bold text-slate-900 dark:text-slate-50">
+              <Pickaxe className="h-5 w-5 text-amber-500" aria-hidden="true" />
+              <span>
+                {lang === 'ar'
+                  ? 'كريليون (الحفّار) — 7 أسئلة لكل لعبة'
+                  : 'Krillion Miner — 7 Prompts Per Game'}
+              </span>
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              {lang === 'ar'
+                ? 'كل ما كانت إجابتك أندر (نسبة أقل بين الناس) زادت نقاطك وحفرت أعمق!'
+                : 'Rarer answers with lower pick % earn more points and dig deeper!'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenKrillion()}
+            className="inline-flex items-center gap-1 self-start text-sm font-semibold text-amber-600 transition-colors hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-300 sm:self-auto cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <span>{lang === 'ar' ? 'فتح كريليون والعشوائي' : 'Open Krillion Hub'}</span>
+            <ForwardArrow className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-5">
+          {GAMES.map((game) => {
+            const best = krillionBests[game.id] ?? 0;
+            return (
+              <button
+                key={`kr-${game.id}`}
+                type="button"
+                onClick={() => onOpenKrillion(game.id)}
+                className="group flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-start transition-all duration-150 hover:border-amber-500/70 hover:bg-amber-500/5 dark:border-white/8 dark:bg-[#151921] dark:hover:border-amber-400/50 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="font-display truncate text-xs font-bold text-slate-900 group-hover:text-amber-600 dark:text-slate-100 dark:group-hover:text-amber-300">
+                    {lang === 'en' ? game.titleEn : game.titleAr}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400" dir="ltr">
+                    {best > 0 ? `${best}m` : lang === 'ar' ? '7 أسئلة' : '7 Qs'}
+                  </p>
+                </div>
+                <Pickaxe className="h-3.5 w-3.5 shrink-0 text-amber-500/70 group-hover:text-amber-500" aria-hidden="true" />
               </button>
             );
           })}

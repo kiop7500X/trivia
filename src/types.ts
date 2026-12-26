@@ -111,4 +111,4 @@ export type ShooterWeaponId =
   | 'awp'
   | 'barrett';
 
-export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'SHOOTER';
+export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'KRILLION' | 'SHOOTER';

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
+import { KrillionGameView } from './components/KrillionGameView';
 import { MiniGamesView } from './components/MiniGamesView';
 import { QuizPlayView } from './components/QuizPlayView';
 import { QuizSetupView } from './components/QuizSetupView';
@@ -10,6 +11,7 @@ import { ReviewView } from './components/ReviewView';
 import { ShooterGameView } from './components/ShooterGameView';
 import { TopBar } from './components/TopBar';
 import { GAMES } from './data/games';
+import { loadKrillionBests, saveKrillionBest } from './data/krillion';
 import { QUESTIONS_EN_MAP } from './data/questionsEn';
 import { UI_COPY } from './i18n';
 import type {
@@ -107,6 +109,8 @@ export default function App() {
 
   const [stats, setStats] = useState<StatsMap>(() => loadStats());
   const [miniGameBests, setMiniGameBests] = useState<MiniGameBestMap>(() => loadMiniGameBests());
+  const [krillionBests, setKrillionBests] = useState<Record<string, number>>(() => loadKrillionBests());
+  const [krillionGameId, setKrillionGameId] = useState<string | null>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
   const [history, setHistory] = useState<RecentAttempt[]>(() => loadHistory());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
@@ -218,6 +222,22 @@ export default function App() {
     setView('SHOOTER');
     window.scrollTo({ top: 0 });
   }, [soundEnabled]);
+
+  const handleOpenKrillion = useCallback(
+    (gameId?: string) => {
+      if (soundEnabled) playClickSound();
+      setKrillionGameId(gameId ?? null);
+      setView('KRILLION');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [soundEnabled]
+  );
+
+  const handleRecordKrillionBest = useCallback((gameId: string, depth: number) => {
+    const saved = saveKrillionBest(gameId, depth);
+    setKrillionBests(saved.bests);
+    return { isNewBest: saved.isNewBest };
+  }, []);
 
   const handleRecordMiniGame = useCallback(
     (id: MiniGameId, value: number, lowerIsBetter: boolean) => {
@@ -338,11 +358,26 @@ export default function App() {
           <HomeView
             stats={stats}
             miniGameBests={miniGameBests}
+            krillionBests={krillionBests}
             lang={lang}
             onSelectGame={handleSelectGame}
             onOpenMiniGame={handleOpenMiniGames}
+            onOpenKrillion={handleOpenKrillion}
             onOpenShooter={handleOpenShooter}
             onOpenRecords={navigateRecords}
+          />
+        )}
+
+        {view === 'KRILLION' && (
+          <KrillionGameView
+            key={krillionGameId ?? 'hub'}
+            lang={lang}
+            initialGameId={krillionGameId}
+            bests={krillionBests}
+            soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+            onRecordBest={handleRecordKrillionBest}
+            onBackHome={navigateHome}
           />
         )}
 
@@ -376,6 +411,7 @@ export default function App() {
             settings={settings}
             onChangeSettings={setSettings}
             onStart={() => handleStartQuiz()}
+            onPlayKrillion={() => handleOpenKrillion(selectedGame.id)}
             onBack={navigateHome}
           />
         )}

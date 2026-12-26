@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Clock, Layers, Shuffle, Trophy } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Clock, Layers, Pickaxe, Shuffle, Trophy } from 'lucide-react';
 import { GAME_EN_META, UI_COPY } from '../i18n';
 import type { GameDefinition, Language, QuizSettings, SavedGameStats } from '../types';
 import { GameCover } from './GameCover';
@@ -10,6 +10,7 @@ interface QuizSetupViewProps {
   settings: QuizSettings;
   onChangeSettings: (next: QuizSettings) => void;
   onStart: () => void;
+  onPlayKrillion: () => void;
   onBack: () => void;
 }
 
@@ -20,6 +21,7 @@ export function QuizSetupView({
   settings,
   onChangeSettings,
   onStart,
+  onPlayKrillion,
   onBack,
 }: QuizSetupViewProps) {
   const t = UI_COPY[lang];
@@ -201,14 +203,26 @@ export function QuizSetupView({
 
           <div className="mt-8 flex flex-col-reverse items-stretch justify-between gap-3 border-t border-slate-200 pt-6 dark:border-white/8 sm:flex-row sm:items-center">
             <p className="text-xs text-slate-500 dark:text-slate-400">{t.keyboardHint}</p>
-            <button
-              type="button"
-              onClick={onStart}
-              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-8 py-3 text-sm font-bold text-slate-950 transition-colors duration-150 hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap"
-            >
-              <span>{t.startChallenge}</span>
-              <ForwardArrow className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center">
+              <button
+                type="button"
+                onClick={onPlayKrillion}
+                className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-3 text-sm font-bold text-amber-300 ring-1 ring-amber-500/40 transition-colors duration-150 hover:bg-stone-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap"
+              >
+                <Pickaxe className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {lang === 'ar' ? 'العب كريليون لهذه اللعبة (7 أسئلة)' : 'Play Krillion (7 Prompts)'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={onStart}
+                className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-8 py-3 text-sm font-bold text-slate-950 transition-colors duration-150 hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap"
+              >
+                <span>{t.startChallenge}</span>
+                <ForwardArrow className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
