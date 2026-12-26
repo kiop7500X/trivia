@@ -1,14 +1,29 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Trophy } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calculator,
+  Crosshair,
+  Gamepad2,
+  Gauge,
+  Grid2X2,
+  Layers,
+  Sparkles,
+  Trophy,
+  Zap,
+} from 'lucide-react';
 import { GAMES } from '../data/games';
-import { GAME_EN_META, getCategoryLabel, UI_COPY } from '../i18n';
-import type { GameCategory, GameDefinition, Language, StatsMap } from '../types';
+import { GAME_EN_META, getCategoryLabel, MINIGAMES_COPY, UI_COPY } from '../i18n';
+import type { GameCategory, GameDefinition, Language, MiniGameBestMap, MiniGameId, StatsMap } from '../types';
 import { GameCover } from './GameCover';
 
 interface HomeViewProps {
   stats: StatsMap;
+  miniGameBests: MiniGameBestMap;
   lang: Language;
   onSelectGame: (game: GameDefinition) => void;
+  onOpenMiniGame: (id?: MiniGameId) => void;
+  onOpenShooter: () => void;
   onOpenRecords: () => void;
 }
 
@@ -21,9 +36,33 @@ const FILTER_IDS: Array<'all' | GameCategory> = [
   'horror',
 ];
 
-export function HomeView({ stats, lang, onSelectGame, onOpenRecords }: HomeViewProps) {
+const MINI_BUTTONS: Array<{
+  id: MiniGameId;
+  Icon: typeof Zap;
+  tone: string;
+}> = [
+  { id: 'reaction', Icon: Zap, tone: 'text-emerald-600 dark:text-emerald-400' },
+  { id: 'memory', Icon: Layers, tone: 'text-sky-600 dark:text-sky-400' },
+  { id: 'aim', Icon: Crosshair, tone: 'text-rose-600 dark:text-rose-400' },
+  { id: 'math', Icon: Calculator, tone: 'text-amber-600 dark:text-amber-400' },
+  { id: 'pattern', Icon: Grid2X2, tone: 'text-purple-600 dark:text-purple-400' },
+  { id: 'football', Icon: Trophy, tone: 'text-emerald-600 dark:text-emerald-400' },
+  { id: 'fps', Icon: Gauge, tone: 'text-cyan-600 dark:text-cyan-400' },
+  { id: 'merge', Icon: Sparkles, tone: 'text-orange-600 dark:text-orange-400' },
+];
+
+export function HomeView({
+  stats,
+  miniGameBests,
+  lang,
+  onSelectGame,
+  onOpenMiniGame,
+  onOpenShooter,
+  onOpenRecords,
+}: HomeViewProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
   const t = UI_COPY[lang];
+  const mt = MINIGAMES_COPY[lang];
   const ForwardArrow = lang === 'ar' ? ArrowLeft : ArrowRight;
 
   const filteredGames = useMemo(() => {
@@ -78,6 +117,24 @@ export function HomeView({ stats, lang, onSelectGame, onOpenRecords }: HomeViewP
 
             <button
               type="button"
+              onClick={onOpenShooter}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition-colors duration-150 hover:bg-rose-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Crosshair className="h-4 w-4" aria-hidden="true" />
+              <span>{t.shooterBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenMiniGame()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-5 py-2.5 text-sm font-semibold text-amber-700 transition-colors duration-150 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-400/35 dark:bg-amber-400/10 dark:text-amber-300 dark:hover:bg-amber-400/20 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+              <span>{t.miniGamesBtn}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onOpenRecords}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-800 transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/12 dark:bg-white/4 dark:text-slate-200 dark:hover:border-white/20 dark:hover:bg-white/8 cursor-pointer whitespace-nowrap shrink-0"
             >
@@ -113,6 +170,53 @@ export function HomeView({ stats, lang, onSelectGame, onOpenRecords }: HomeViewP
             </p>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statAvg}</p>
           </div>
+        </div>
+      </section>
+
+      {/* 8 Mini-Games Quick Buttons Strip */}
+      <section className="border-b border-slate-200 py-10 dark:border-white/8">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-50">
+              {mt.sectionTitle}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              {mt.sectionSubtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenMiniGame()}
+            className="inline-flex items-center gap-1 self-start text-sm font-semibold text-amber-600 transition-colors hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-300 sm:self-auto cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <span>{mt.openAll}</span>
+            <ForwardArrow className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {MINI_BUTTONS.map(({ id, Icon, tone }) => {
+            const meta = mt.games[id];
+            const bestVal = miniGameBests[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onOpenMiniGame(id)}
+                className="group flex min-h-[76px] flex-col items-start justify-between rounded-xl border border-slate-200 bg-white p-4 text-start transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-500/60 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/8 dark:bg-[#151921] dark:hover:border-amber-400/45 dark:hover:bg-[#1A202B] dark:hover:shadow-none cursor-pointer"
+              >
+                <Icon className={`h-5 w-5 ${tone}`} aria-hidden="true" />
+                <div className="mt-2.5">
+                  <p className="font-display text-sm font-bold text-slate-900 group-hover:text-amber-600 dark:text-slate-50 dark:group-hover:text-amber-300">
+                    {meta.title}
+                  </p>
+                  <p className="mt-0.5 font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                    {bestVal !== undefined ? `${mt.best} ${bestVal} ${meta.unit}` : mt.noRecord}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 

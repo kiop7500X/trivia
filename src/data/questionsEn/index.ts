@@ -13,6 +13,12 @@ import { AMONG_US_EN } from './amongus.en';
 import { SHADOW_FIGHT_2_EN } from './shadowfight2.en';
 import { FNAF_EN } from './fnaf.en';
 import { PIXEL_GUN_3D_EN } from './pixelgun3d.en';
+import { FC_EN } from './fc.en';
+import { GTA_EN } from './gta.en';
+import { PES_EN } from './pes.en';
+import { UNCHARTED_EN } from './uncharted.en';
+import { RESIDENT_EVIL_EN } from './residentevil.en';
+import { YUGIOH_DUEL_LINKS_EN } from './yugiohduellinks.en';
 
 export const QUESTIONS_EN_MAP: Record<string, TriviaQuestion[]> = {
   'geometry-dash': GEOMETRY_DASH_EN,
@@ -29,4 +35,10 @@ export const QUESTIONS_EN_MAP: Record<string, TriviaQuestion[]> = {
   'shadow-fight-2': SHADOW_FIGHT_2_EN,
   fnaf: FNAF_EN,
   'pixel-gun-3d': PIXEL_GUN_3D_EN,
+  fc: FC_EN,
+  gta: GTA_EN,
+  pes: PES_EN,
+  uncharted: UNCHARTED_EN,
+  'resident-evil': RESIDENT_EVIL_EN,
+  'yugioh-duel-links': YUGIOH_DUEL_LINKS_EN,
 };

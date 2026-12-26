@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
+import { MiniGamesView } from './components/MiniGamesView';
 import { QuizPlayView } from './components/QuizPlayView';
 import { QuizSetupView } from './components/QuizSetupView';
 import { RecordsView } from './components/RecordsView';
 import { ResultsView } from './components/ResultsView';
 import { ReviewView } from './components/ReviewView';
+import { ShooterGameView } from './components/ShooterGameView';
 import { TopBar } from './components/TopBar';
 import { GAMES } from './data/games';
 import { QUESTIONS_EN_MAP } from './data/questionsEn';
@@ -14,6 +17,8 @@ import type {
   AppView,
   GameDefinition,
   Language,
+  MiniGameBestMap,
+  MiniGameId,
   QuizSettings,
   RecentAttempt,
   StatsMap,
@@ -25,11 +30,13 @@ import {
   clearAllRecords,
   loadHistory,
   loadLanguage,
+  loadMiniGameBests,
   loadSoundEnabled,
   loadStats,
   loadTheme,
   saveGameResult,
   saveLanguage,
+  saveMiniGameBest,
   saveSoundEnabled,
   saveTheme,
 } from './utils/storage';
@@ -99,6 +106,8 @@ export default function App() {
   const [isNewBest, setIsNewBest] = useState(false);
 
   const [stats, setStats] = useState<StatsMap>(() => loadStats());
+  const [miniGameBests, setMiniGameBests] = useState<MiniGameBestMap>(() => loadMiniGameBests());
+  const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
   const [history, setHistory] = useState<RecentAttempt[]>(() => loadHistory());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
 
@@ -188,6 +197,37 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [soundEnabled]);
 
+  const handleOpenMiniGames = useCallback(
+    (id?: MiniGameId) => {
+      if (soundEnabled) playClickSound();
+      setActiveMiniGame(id ?? null);
+      setView('MINIGAMES');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [soundEnabled]
+  );
+
+  const handleOpenGroupGames = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('GROUP_GAMES');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [soundEnabled]);
+
+  const handleOpenShooter = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('SHOOTER');
+    window.scrollTo({ top: 0 });
+  }, [soundEnabled]);
+
+  const handleRecordMiniGame = useCallback(
+    (id: MiniGameId, value: number, lowerIsBetter: boolean) => {
+      const saved = saveMiniGameBest(id, value, lowerIsBetter);
+      setMiniGameBests(saved.bests);
+      return { isNewBest: saved.isNewBest };
+    },
+    []
+  );
+
   const scrollToHowItWorks = useCallback(() => {
     if (view !== 'HOME') {
       setView('HOME');
@@ -265,6 +305,17 @@ export default function App() {
     setHistory([]);
   }, []);
 
+  if (view === 'SHOOTER') {
+    return (
+      <ShooterGameView
+        lang={lang}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={navigateHome}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0C0F14] dark:text-[#F1F5F9]">
       <TopBar
@@ -274,6 +325,9 @@ export default function App() {
         onToggleTheme={handleToggleTheme}
         onToggleLang={handleToggleLang}
         onNavigateHome={navigateHome}
+        onNavigateMiniGames={() => handleOpenMiniGames()}
+        onNavigateGroupGames={handleOpenGroupGames}
+        onNavigateShooter={handleOpenShooter}
         onNavigateRecords={navigateRecords}
         onScrollToHowItWorks={scrollToHowItWorks}
         onQuickRandom={handleQuickRandom}
@@ -283,9 +337,34 @@ export default function App() {
         {view === 'HOME' && (
           <HomeView
             stats={stats}
+            miniGameBests={miniGameBests}
             lang={lang}
             onSelectGame={handleSelectGame}
+            onOpenMiniGame={handleOpenMiniGames}
+            onOpenShooter={handleOpenShooter}
             onOpenRecords={navigateRecords}
+          />
+        )}
+
+        {view === 'MINIGAMES' && (
+          <MiniGamesView
+            lang={lang}
+            activeGame={activeMiniGame}
+            bests={miniGameBests}
+            soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+            onSelectMiniGame={setActiveMiniGame}
+            onRecordScore={handleRecordMiniGame}
+            onBackHome={navigateHome}
+          />
+        )}
+
+        {view === 'GROUP_GAMES' && (
+          <GroupGamesView
+            lang={lang}
+            soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+            onBackHome={navigateHome}
           />
         )}
 
@@ -380,6 +459,9 @@ export default function App() {
               {t.navRecords}
             </button>
           </div>
+        </div>
+        <div className="mx-auto mt-3 max-w-6xl px-4 text-center text-xs font-medium text-slate-500 dark:text-slate-400 sm:px-6 lg:px-8">
+          <span dir="ltr">bassel is a larper</span>
         </div>
       </footer>
     </div>

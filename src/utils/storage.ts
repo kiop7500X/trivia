@@ -1,10 +1,19 @@
-import type { Language, RecentAttempt, SavedGameStats, StatsMap, ThemeMode } from '../types';
+import type {
+  Language,
+  MiniGameBestMap,
+  MiniGameId,
+  RecentAttempt,
+  SavedGameStats,
+  StatsMap,
+  ThemeMode,
+} from '../types';
 
 const STATS_KEY = 'saha_alasila_stats_v1';
 const HISTORY_KEY = 'saha_alasila_history_v1';
 const SOUND_KEY = 'saha_alasila_sound_v1';
 const THEME_KEY = 'saha_alasila_theme_v1';
 const LANG_KEY = 'saha_alasila_lang_v1';
+const MINIGAME_KEY = 'saha_alasila_minigames_v1';
 
 export function loadStats(): StatsMap {
   try {
@@ -141,6 +150,41 @@ export function saveLanguage(lang: Language): void {
   } catch {
     // Ignore
   }
+}
+
+export function loadMiniGameBests(): MiniGameBestMap {
+  try {
+    const raw = localStorage.getItem(MINIGAME_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveMiniGameBest(
+  gameId: MiniGameId,
+  value: number,
+  lowerIsBetter = false
+): { bests: MiniGameBestMap; isNewBest: boolean } {
+  const current = loadMiniGameBests();
+  const prev = current[gameId];
+  const isNewBest =
+    prev === undefined || (lowerIsBetter ? value < prev : value > prev);
+
+  const next: MiniGameBestMap = isNewBest
+    ? { ...current, [gameId]: value }
+    : current;
+
+  if (isNewBest) {
+    try {
+      localStorage.setItem(MINIGAME_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore
+    }
+  }
+  return { bests: next, isNewBest };
 }
 
 export function formatArabicDate(iso: string, lang: Language = 'ar'): string {

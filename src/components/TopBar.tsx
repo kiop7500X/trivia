@@ -1,4 +1,4 @@
-import { Globe, Moon, Shuffle, Sun } from 'lucide-react';
+import { Crosshair, Globe, Moon, Shuffle, Sun, Users } from 'lucide-react';
 import { UI_COPY } from '../i18n';
 import type { AppView, Language, ThemeMode } from '../types';
 
@@ -9,6 +9,9 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onToggleLang: () => void;
   onNavigateHome: () => void;
+  onNavigateMiniGames: () => void;
+  onNavigateGroupGames: () => void;
+  onNavigateShooter: () => void;
   onNavigateRecords: () => void;
   onScrollToHowItWorks: () => void;
   onQuickRandom: () => void;
@@ -21,6 +24,9 @@ export function TopBar({
   onToggleTheme,
   onToggleLang,
   onNavigateHome,
+  onNavigateMiniGames,
+  onNavigateGroupGames,
+  onNavigateShooter,
   onNavigateRecords,
   onScrollToHowItWorks,
   onQuickRandom,
@@ -29,18 +35,42 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/92 backdrop-blur-md transition-colors duration-200 dark:border-white/8 dark:bg-[#0C0F14]/92">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:px-8">
-        {/* Zone 1: Single-element Brand wordmark */}
-        <button
-          type="button"
-          onClick={onNavigateHome}
-          className="font-display whitespace-nowrap shrink-0 text-lg font-bold tracking-tight text-slate-900 transition-colors hover:text-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-slate-50 dark:hover:text-amber-400 cursor-pointer"
-        >
-          {t.brand}
-        </button>
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
+        {/* Right-pinned big Shooter Game button + Brand */}
+        <div className={`flex shrink-0 items-center gap-3 ${lang === 'en' ? 'order-last' : 'order-first'}`}>
+          <button
+            type="button"
+            onClick={onNavigateShooter}
+            className="inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm transition-all duration-150 hover:bg-rose-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 sm:px-5 sm:text-base cursor-pointer"
+          >
+            <Crosshair className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+            <span>{t.shooterBtn}</span>
+          </button>
+
+          {lang === 'ar' && (
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="font-display whitespace-nowrap shrink-0 text-lg font-bold tracking-tight text-slate-900 transition-colors hover:text-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-slate-50 dark:hover:text-amber-400 cursor-pointer"
+            >
+              {t.brand}
+            </button>
+          )}
+        </div>
+
+        {/* Brand on left in EN */}
+        {lang === 'en' && (
+          <button
+            type="button"
+            onClick={onNavigateHome}
+            className="order-first font-display whitespace-nowrap shrink-0 text-lg font-bold tracking-tight text-slate-900 transition-colors hover:text-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-slate-50 dark:hover:text-amber-400 cursor-pointer"
+          >
+            {t.brand}
+          </button>
+        )}
 
         {/* Zone 2: Clean single-line navigation links */}
-        <nav aria-label="Main navigation" className="hidden items-center gap-7 md:flex">
+        <nav aria-label="Main navigation" className="hidden items-center gap-6 md:flex">
           <button
             type="button"
             onClick={onNavigateHome}
@@ -51,6 +81,17 @@ export function TopBar({
             }`}
           >
             {t.navGames}
+          </button>
+          <button
+            type="button"
+            onClick={onNavigateMiniGames}
+            className={`whitespace-nowrap shrink-0 text-sm font-medium transition-colors cursor-pointer ${
+              currentView === 'MINIGAMES'
+                ? 'text-amber-600 underline decoration-amber-500/70 underline-offset-8 dark:text-amber-400'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+            }`}
+          >
+            {t.navMiniGames}
           </button>
           <button
             type="button"
@@ -72,7 +113,7 @@ export function TopBar({
           </button>
         </nav>
 
-        {/* Zone 3: Language + Theme toggles + Primary action */}
+        {/* Zone 3: Language + Theme toggles + Random Quiz */}
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
@@ -102,10 +143,23 @@ export function TopBar({
           <button
             type="button"
             onClick={onQuickRandom}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors duration-150 hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm sm:px-4 cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3 text-xs font-semibold text-slate-950 transition-colors duration-150 hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm sm:px-3.5 cursor-pointer"
           >
             <Shuffle className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">{t.randomChallenge}</span>
+            <span className="hidden lg:inline">{t.randomChallenge}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onNavigateGroupGames}
+            className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-bold shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:px-5 sm:text-base cursor-pointer ${
+              currentView === 'GROUP_GAMES'
+                ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300'
+                : 'bg-emerald-600 text-white hover:bg-emerald-500'
+            }`}
+          >
+            <Users className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
+            <span>{t.groupGamesBtn}</span>
           </button>
         </div>
       </div>

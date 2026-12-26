@@ -68,3 +68,8 @@ export function playFinishSound(isHighScore: boolean): void {
     playTone(554.37, 0.24, 'triangle', 0.07, 0.1);
   }
 }
+
+export function playPadTone(padIndex: number): void {
+  const notes = [329.63, 440, 554.37, 659.25];
+  playTone(notes[padIndex] ?? 440, 0.24, 'triangle', 0.08, 0);
+}

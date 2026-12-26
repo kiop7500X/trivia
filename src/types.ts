@@ -60,4 +60,55 @@ export interface RecentAttempt {
   playedAt: string;
 }
 
-export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS';
+export type MiniGameId =
+  | 'reaction'
+  | 'memory'
+  | 'aim'
+  | 'math'
+  | 'pattern'
+  | 'football'
+  | 'fps'
+  | 'merge';
+
+export type MiniGameBestMap = Partial<Record<MiniGameId, number>>;
+
+export type ShooterMode = 'standard' | 'hardcore' | 'gungame';
+
+export type ShooterWeaponArchetype =
+  | 'pistol'
+  | 'magnum'
+  | 'smg'
+  | 'shotgun'
+  | 'rifle'
+  | 'lmg'
+  | 'dmr'
+  | 'sniper';
+
+export type ShooterWeaponId =
+  | 'makarov'
+  | 'glock17'
+  | 'usp'
+  | 'beretta'
+  | 'revolver'
+  | 'deagle'
+  | 'uzi'
+  | 'mp7'
+  | 'mp5'
+  | 'p90'
+  | 'vector'
+  | 'nova'
+  | 'm870'
+  | 'spas12'
+  | 'aa12'
+  | 'ak47'
+  | 'famas'
+  | 'm4a1'
+  | 'scar'
+  | 'aug'
+  | 'rpk'
+  | 'm249'
+  | 'sr25'
+  | 'awp'
+  | 'barrett';
+
+export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'SHOOTER';

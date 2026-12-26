@@ -64,6 +64,30 @@ export const GAME_EN_META: Record<string, { description: string; categoryLabel: 
     categoryLabel: 'Competitive & Action',
     description: 'Weapon categories, 3CatSpam, classic maps, and loadout secrets.',
   },
+  fc: {
+    categoryLabel: 'Competitive & Action',
+    description: 'Tough questions on HyperMotionV, FC IQ, Rush, Chemistry, and licensing.',
+  },
+  gta: {
+    categoryLabel: 'Competitive & Action',
+    description: 'Hardcore trivia on release dates, heist totals, real names, and cheat codes.',
+  },
+  pes: {
+    categoryLabel: 'Competitive & Action',
+    description: 'Veteran trivia on Master League, FOX Engine, PES 6 Adriano, and eFootball updates.',
+  },
+  uncharted: {
+    categoryLabel: 'Platformer & Rhythm',
+    description: 'Deep lore on Drake’s surname, lost cities, ring inscriptions, and Libertalia.',
+  },
+  'resident-evil': {
+    categoryLabel: 'Horror & Mystery',
+    description: 'Expert test on outbreak dates, viruses, Tyrant models, and safe codes.',
+  },
+  'yugioh-duel-links': {
+    categoryLabel: 'Strategy',
+    description: 'Speed Duel rules, Banlist tiers, first BOXes, Skills, and meta bosses.',
+  },
 };
 
 export function getCategoryLabel(category: GameCategory | 'all', lang: Language, count?: number): string {
@@ -155,6 +179,7 @@ export const UI_COPY = {
   ar: {
     brand: 'ساحة الأسئلة',
     navGames: 'الألعاب',
+    navMiniGames: 'ألعاب مصغرة',
     navRecords: 'سجل نتائجي',
     navHow: 'طريقة اللعب',
     randomChallenge: 'تحدٍ عشوائي',
@@ -162,11 +187,14 @@ export const UI_COPY = {
     switchToDark: 'التبديل إلى الوضع الداكن',
     langSwitchLabel: 'EN',
     langSwitchAria: 'تبديل اللغة إلى الإنجليزية',
-    heroKicker: 'تحديات معرفية بالعربية والإنجليزية · 30 سؤالاً لكل لعبة',
+    shooterBtn: 'لعبة شوتر',
+    groupGamesBtn: 'ألعاب جماعية',
+    heroKicker: 'تحديات معرفية بالعربية والإنجليزية · 30 سؤالاً لكل لعبة · 8 ألعاب مصغرة + لعبة شوتر 3D',
     heroTitle: 'اختر لعبتك المفضلة واكتشف مدى إتقانك لتفاصيلها',
     heroSubtitle:
-      'أربعة عشر عالم ألعاب محبوب، لكل لعبة بنك كامل من الأسئلة المتدرجة الصعوبة مع تصحيح فوري وشرح للمعلومة ونتيجة نهائية محفوظة على جهازك.',
+      'عشرون عالم ألعاب محبوب، لكل لعبة بنك كامل من الأسئلة المتدرجة والمتقدمة مع تصحيح فوري، بالإضافة إلى 8 ألعاب مصغرة تفاعلية ولعبة شوتر ثلاثية الأبعاد مع أسلحة وNPCs.',
     browseGames: 'تصفّح الألعاب',
+    miniGamesBtn: '8 ألعاب مصغرة',
     myRecords: 'سجل نتائجي',
     statGames: 'ألعاب متاحة حالياً',
     statQuestions: 'سؤالاً متنوعاً ومراجعاً',
@@ -276,6 +304,7 @@ export const UI_COPY = {
   en: {
     brand: 'Quiz Arena',
     navGames: 'Games',
+    navMiniGames: 'Mini-Games',
     navRecords: 'My Scores',
     navHow: 'How It Works',
     randomChallenge: 'Random Quiz',
@@ -283,11 +312,14 @@ export const UI_COPY = {
     switchToDark: 'Switch to dark mode',
     langSwitchLabel: 'عربي',
     langSwitchAria: 'Switch language to Arabic',
-    heroKicker: 'Arabic & English Trivia · 30 Questions Per Game',
+    shooterBtn: 'Shooter Game',
+    groupGamesBtn: 'Group Games',
+    heroKicker: 'Arabic & English Trivia · 30 Questions Per Game · 8 Mini-Games + 3D Shooter',
     heroTitle: 'Pick your favorite game and test how well you know it',
     heroSubtitle:
-      'Fourteen iconic games, each packed with 30 hand-crafted trivia questions, instant feedback, short explanations, and local high-score tracking.',
+      'Twenty iconic games packed with tough trivia questions and instant feedback, plus 8 interactive mini-games and a 3D FPS arena shooter.',
     browseGames: 'Browse Games',
+    miniGamesBtn: '8 Mini-Games',
     myRecords: 'My Scores',
     statGames: 'Games available',
     statQuestions: 'Unique trivia questions',
@@ -393,5 +425,114 @@ export const UI_COPY = {
     footerTagline: 'Quiz Arena · Trivia Challenges for Iconic Video Games',
     designerLabel: 'Designed by:',
     documentTitle: 'Quiz Arena — Video Game Trivia',
+  },
+} as const;
+
+export const MINIGAMES_COPY = {
+  ar: {
+    sectionTitle: 'ألعاب مصغرة سريعة (8 ألعاب)',
+    sectionSubtitle: 'اختر أي لعبة مصغرة: رد الفعل، الذاكرة، التصويب، الحساب، التسلسل، كرة قدم، اختبار FPS، ودمج العناصر.',
+    openAll: 'فتح قسم الألعاب المصغرة',
+    backToHub: 'العودة إلى الألعاب المصغرة',
+    playAgain: 'العب مجدداً',
+    start: 'ابدأ الآن',
+    best: 'أفضل رقم:',
+    noRecord: 'لا يوجد رقم بعد',
+    newBest: 'رقم قياسي جديد!',
+    games: {
+      reaction: {
+        title: 'سرعة رد الفعل',
+        short: 'اضغط فور تغيّر اللون إلى الأخضر.',
+        unit: 'مللي ثانية',
+      },
+      memory: {
+        title: 'ذاكرة البطاقات',
+        short: 'اعثر على الأزواج الـ 8 المتطابقة بأقل عدد من المحاولات.',
+        unit: 'محاولة',
+      },
+      aim: {
+        title: 'تدريب التصويب',
+        short: 'أصب أكبر عدد من الأهداف خلال 25 ثانية.',
+        unit: 'نقطة',
+      },
+      math: {
+        title: 'الحساب السريع',
+        short: 'حل أكبر عدد من المعادلات المتدرجة في 45 ثانية.',
+        unit: 'نقطة',
+      },
+      pattern: {
+        title: 'تذكّر التسلسل',
+        short: 'كرّر تسلسل الأضواء والأصوات المتزايد كل جولة.',
+        unit: 'مستوى',
+      },
+      football: {
+        title: 'كرة قدم',
+        short: 'سجّل أهدافاً وتفوّق على حارس المرمى في ركلات الترجيح.',
+        unit: 'هدف',
+      },
+      fps: {
+        title: 'اختبار FPS',
+        short: 'اعرف كم فريم (FPS) يعطيك جهازك مع عداد مباشر وضغط رسومي.',
+        unit: 'FPS',
+      },
+      merge: {
+        title: 'دمج العناصر',
+        short: 'ادمج عنصراً مع آخر لاكتشاف أشياء جديدة (ماء + ماء = بحيرة).',
+        unit: 'عنصر',
+      },
+    },
+  },
+  en: {
+    sectionTitle: 'Quick Mini-Games (8 Games)',
+    sectionSubtitle: 'Pick any mini-game: reflexes, memory, aim, math, pattern, football, live FPS test, or element merge.',
+    openAll: 'Open Mini-Games Hub',
+    backToHub: 'Back to Mini-Games',
+    playAgain: 'Play Again',
+    start: 'Start Game',
+    best: 'Best:',
+    noRecord: 'No record yet',
+    newBest: 'New Personal Best!',
+    games: {
+      reaction: {
+        title: 'Reaction Test',
+        short: 'Tap the instant the screen turns emerald green.',
+        unit: 'ms',
+      },
+      memory: {
+        title: 'Memory Flip',
+        short: 'Match all 8 gaming icon pairs in the fewest moves.',
+        unit: 'moves',
+      },
+      aim: {
+        title: 'Aim Trainer',
+        short: 'Hit as many moving targets as you can in 25 seconds.',
+        unit: 'pts',
+      },
+      math: {
+        title: 'Speed Math',
+        short: 'Solve rapid arithmetic sprints in 45 seconds.',
+        unit: 'pts',
+      },
+      pattern: {
+        title: 'Pattern Repeat',
+        short: 'Repeat the growing sequence of lit pads and tones.',
+        unit: 'lvl',
+      },
+      football: {
+        title: 'Football',
+        short: 'Aim your shots and beat the keeper in a penalty shootout.',
+        unit: 'goals',
+      },
+      fps: {
+        title: 'FPS Test',
+        short: 'Measure your live FPS and frame time under stress.',
+        unit: 'FPS',
+      },
+      merge: {
+        title: 'Element Merge',
+        short: 'Combine two items to discover new ones (Water + Water = Lake).',
+        unit: 'items',
+      },
+    },
   },
 } as const;

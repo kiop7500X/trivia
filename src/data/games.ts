@@ -13,6 +13,12 @@ import { AMONG_US_QUESTIONS } from './questions/amongus';
 import { SHADOW_FIGHT_2_QUESTIONS } from './questions/shadowfight2';
 import { FNAF_QUESTIONS } from './questions/fnaf';
 import { PIXEL_GUN_3D_QUESTIONS } from './questions/pixelgun3d';
+import { FC_QUESTIONS } from './questions/fc';
+import { GTA_QUESTIONS } from './questions/gta';
+import { PES_QUESTIONS } from './questions/pes';
+import { UNCHARTED_QUESTIONS } from './questions/uncharted';
+import { RESIDENT_EVIL_QUESTIONS } from './questions/residentevil';
+import { YUGIOH_DUEL_LINKS_QUESTIONS } from './questions/yugiohduellinks';
 
 export const GAMES: GameDefinition[] = [
   {
@@ -196,6 +202,84 @@ export const GAMES: GameDefinition[] = [
     fallbackGradient: 'from-sky-900 via-amber-950 to-slate-950',
     releaseYear: '2013',
     questions: PIXEL_GUN_3D_QUESTIONS,
+  },
+  {
+    id: 'fc',
+    titleAr: 'إف سي (EA Sports FC)',
+    titleEn: 'EA Sports FC',
+    category: 'competitive',
+    categoryLabel: 'تنافس وأكشن',
+    description: 'أسئلة شديدة الصعوبة عن HyperMotionV، FC IQ، Rush، التناغم، وتراخيص الأندية.',
+    coverImage: '/src/assets/images/cover_ea_fc_pitch_1798300493797.jpg',
+    accentColor: '#22C55E',
+    fallbackGradient: 'from-emerald-950 via-slate-900 to-slate-950',
+    releaseYear: '2023',
+    questions: FC_QUESTIONS,
+  },
+  {
+    id: 'gta',
+    titleAr: 'قراند (GTA)',
+    titleEn: 'Grand Theft Auto',
+    category: 'competitive',
+    categoryLabel: 'تنافس وأكشن',
+    description: 'تحدٍ متقدم في تواريخ الإصدار، أسرار السرقات، الأسماء الحقيقية، ورموز الغش.',
+    coverImage: '/src/assets/images/cover_gta_vice_sunset_1798300494339.jpg',
+    accentColor: '#F59E0B',
+    fallbackGradient: 'from-amber-950 via-purple-950 to-slate-950',
+    releaseYear: '1997',
+    questions: GTA_QUESTIONS,
+  },
+  {
+    id: 'pes',
+    titleAr: 'بيس (PES / eFootball)',
+    titleEn: 'PES / eFootball',
+    category: 'competitive',
+    categoryLabel: 'تنافس وأكشن',
+    description: 'أسئلة للمحترفين حول Master League، محرك FOX، أدريانو في PES 6، وتحديثات eFootball.',
+    coverImage: '/src/assets/images/cover_pes_efootball_arena_1798300495315.jpg',
+    accentColor: '#3B82F6',
+    fallbackGradient: 'from-blue-950 via-slate-900 to-slate-950',
+    releaseYear: '2001',
+    questions: PES_QUESTIONS,
+  },
+  {
+    id: 'uncharted',
+    titleAr: 'أنتشارتد (Uncharted)',
+    titleEn: 'Uncharted',
+    category: 'platformer',
+    categoryLabel: 'مغامرات وإيقاع',
+    description: 'تفاصيل دقيقة عن تاريخ عائلة دريك، المدن المفقودة، الخواتم، وأسرار Libertalia.',
+    coverImage: '/src/assets/images/cover_uncharted_ruins_1798300493911.jpg',
+    accentColor: '#EAB308',
+    fallbackGradient: 'from-amber-950 via-emerald-950 to-slate-950',
+    releaseYear: '2007',
+    questions: UNCHARTED_QUESTIONS,
+  },
+  {
+    id: 'resident-evil',
+    titleAr: 'ريزدنت إيفل (Resident Evil)',
+    titleEn: 'Resident Evil',
+    category: 'horror',
+    categoryLabel: 'رعب وغموض',
+    description: 'اختبار صعب عن تواريخ الكوارث، الفيروسات، طرز Tyrant، وكودات الخزنات.',
+    coverImage: '/src/assets/images/cover_resident_evil_manor_1798300495157.jpg',
+    accentColor: '#DC2626',
+    fallbackGradient: 'from-rose-950 via-zinc-950 to-slate-950',
+    releaseYear: '1996',
+    questions: RESIDENT_EVIL_QUESTIONS,
+  },
+  {
+    id: 'yugioh-duel-links',
+    titleAr: 'يوغي يو ديول لينكس',
+    titleEn: 'Yu-Gi-Oh! Duel Links',
+    category: 'strategy',
+    categoryLabel: 'استراتيجية',
+    description: 'قواعد Speed Duel الدقيقة، قوائم الحظر، الصناديق الأولى، ومهارات الميتا.',
+    coverImage: '/src/assets/images/cover_yugioh_duel_links_1798300494438.jpg',
+    accentColor: '#A855F7',
+    fallbackGradient: 'from-indigo-950 via-amber-950 to-slate-950',
+    releaseYear: '2016',
+    questions: YUGIOH_DUEL_LINKS_QUESTIONS,
   },
 ];
 
