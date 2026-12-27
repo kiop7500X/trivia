@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { FootballDraftView } from './components/FootballDraftView';
 import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
 import { KrillionGameView } from './components/KrillionGameView';
 import { MiniGamesView } from './components/MiniGamesView';
+import { OnlineDuelView } from './components/OnlineDuelView';
 import { QuizPlayView } from './components/QuizPlayView';
 import { QuizSetupView } from './components/QuizSetupView';
 import { RecordsView } from './components/RecordsView';
@@ -23,6 +25,7 @@ import type {
   MiniGameId,
   QuizSettings,
   RecentAttempt,
+  ShooterMode,
   StatsMap,
   ThemeMode,
   TriviaQuestion,
@@ -114,6 +117,7 @@ export default function App() {
   const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
   const [history, setHistory] = useState<RecentAttempt[]>(() => loadHistory());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
+  const [shooterInitialMode, setShooterInitialMode] = useState<ShooterMode>('standard');
 
   const t = UI_COPY[lang];
 
@@ -219,6 +223,7 @@ export default function App() {
 
   const handleOpenShooter = useCallback(() => {
     if (soundEnabled) playClickSound();
+    setShooterInitialMode('standard');
     setView('SHOOTER');
     window.scrollTo({ top: 0 });
   }, [soundEnabled]);
@@ -232,6 +237,19 @@ export default function App() {
     },
     [soundEnabled]
   );
+
+  const handleOpenFootballDraft = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('FOOTBALL_DRAFT');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [soundEnabled]);
+
+  const handleOpenDuel = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setShooterInitialMode('online_1v1');
+    setView('SHOOTER');
+    window.scrollTo({ top: 0 });
+  }, [soundEnabled]);
 
   const handleRecordKrillionBest = useCallback((gameId: string, depth: number) => {
     const saved = saveKrillionBest(gameId, depth);
@@ -329,6 +347,7 @@ export default function App() {
     return (
       <ShooterGameView
         lang={lang}
+        initialMode={shooterInitialMode}
         soundEnabled={soundEnabled}
         onToggleSound={handleToggleSound}
         onExit={navigateHome}
@@ -348,6 +367,7 @@ export default function App() {
         onNavigateMiniGames={() => handleOpenMiniGames()}
         onNavigateGroupGames={handleOpenGroupGames}
         onNavigateShooter={handleOpenShooter}
+        onNavigateDuel={handleOpenDuel}
         onNavigateRecords={navigateRecords}
         onScrollToHowItWorks={scrollToHowItWorks}
         onQuickRandom={handleQuickRandom}
@@ -363,9 +383,19 @@ export default function App() {
             onSelectGame={handleSelectGame}
             onOpenMiniGame={handleOpenMiniGames}
             onOpenKrillion={handleOpenKrillion}
+            onOpenFootballDraft={handleOpenFootballDraft}
             onOpenShooter={handleOpenShooter}
+            onOpenDuel={handleOpenDuel}
             onOpenRecords={navigateRecords}
           />
+        )}
+
+        {view === 'DUEL' && (
+          <OnlineDuelView lang={lang} onBackHome={navigateHome} />
+        )}
+
+        {view === 'FOOTBALL_DRAFT' && (
+          <FootballDraftView lang={lang} onBackHome={navigateHome} />
         )}
 
         {view === 'KRILLION' && (
@@ -475,7 +505,7 @@ export default function App() {
             <span>
               {t.designerLabel}{' '}
               <span className="font-mono font-semibold text-amber-600 dark:text-amber-400" dir="ltr">
-                kiop7500X
+                kiop7500X (Mohammad Al-Azzah)
               </span>
             </span>
           </div>

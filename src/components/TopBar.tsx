@@ -1,4 +1,4 @@
-import { Crosshair, Globe, Moon, Shuffle, Sun, Users } from 'lucide-react';
+import { Crosshair, Globe, Moon, Shuffle, Sun, Swords, Users } from 'lucide-react';
 import { UI_COPY } from '../i18n';
 import type { AppView, Language, ThemeMode } from '../types';
 
@@ -12,6 +12,7 @@ interface TopBarProps {
   onNavigateMiniGames: () => void;
   onNavigateGroupGames: () => void;
   onNavigateShooter: () => void;
+  onNavigateDuel: () => void;
   onNavigateRecords: () => void;
   onScrollToHowItWorks: () => void;
   onQuickRandom: () => void;
@@ -27,6 +28,7 @@ export function TopBar({
   onNavigateMiniGames,
   onNavigateGroupGames,
   onNavigateShooter,
+  onNavigateDuel,
   onNavigateRecords,
   onScrollToHowItWorks,
   onQuickRandom,
@@ -151,8 +153,23 @@ export function TopBar({
 
           <button
             type="button"
+            onClick={onNavigateDuel}
+            aria-label={lang === 'ar' ? 'دويل (ضد واحد)' : 'Online Duel'}
+            title={lang === 'ar' ? 'دويل (ضد واحد)' : 'Online Duel'}
+            className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 sm:h-11 sm:px-4 sm:text-sm cursor-pointer ${
+              currentView === 'DUEL'
+                ? 'bg-violet-500 text-white ring-2 ring-violet-300'
+                : 'bg-violet-600 text-white hover:bg-violet-500'
+            }`}
+          >
+            <Swords className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">{lang === 'ar' ? 'دويل' : 'Duel'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onNavigateGroupGames}
-            className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-bold shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:px-5 sm:text-base cursor-pointer ${
+            className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 text-xs font-bold shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:h-11 sm:px-4 sm:text-sm cursor-pointer ${
               currentView === 'GROUP_GAMES'
                 ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-300'
                 : 'bg-emerald-600 text-white hover:bg-emerald-500'

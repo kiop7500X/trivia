@@ -7,10 +7,16 @@ import {
   Gamepad2,
   Gauge,
   Grid2X2,
+  Hash,
+  Keyboard,
   Layers,
+  MousePointerClick,
+  Palette,
   Pickaxe,
   Sparkles,
+  Swords,
   Trophy,
+  Users,
   Zap,
 } from 'lucide-react';
 import { GAMES } from '../data/games';
@@ -26,7 +32,9 @@ interface HomeViewProps {
   onSelectGame: (game: GameDefinition) => void;
   onOpenMiniGame: (id?: MiniGameId) => void;
   onOpenKrillion: (gameId?: string) => void;
+  onOpenFootballDraft: () => void;
   onOpenShooter: () => void;
+  onOpenDuel: () => void;
   onOpenRecords: () => void;
 }
 
@@ -52,6 +60,10 @@ const MINI_BUTTONS: Array<{
   { id: 'football', Icon: Trophy, tone: 'text-emerald-600 dark:text-emerald-400' },
   { id: 'fps', Icon: Gauge, tone: 'text-cyan-600 dark:text-cyan-400' },
   { id: 'merge', Icon: Sparkles, tone: 'text-orange-600 dark:text-orange-400' },
+  { id: 'cps', Icon: MousePointerClick, tone: 'text-amber-600 dark:text-amber-400' },
+  { id: 'typing', Icon: Keyboard, tone: 'text-sky-600 dark:text-sky-400' },
+  { id: 'stroop', Icon: Palette, tone: 'text-purple-600 dark:text-purple-400' },
+  { id: 'chimp', Icon: Hash, tone: 'text-cyan-600 dark:text-cyan-400' },
 ];
 
 export function HomeView({
@@ -62,7 +74,9 @@ export function HomeView({
   onSelectGame,
   onOpenMiniGame,
   onOpenKrillion,
+  onOpenFootballDraft,
   onOpenShooter,
+  onOpenDuel,
   onOpenRecords,
 }: HomeViewProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
@@ -136,6 +150,24 @@ export function HomeView({
             >
               <Pickaxe className="h-4 w-4" aria-hidden="true" />
               <span>{lang === 'ar' ? 'كريليون (الحفّار)' : 'Krillion Miner'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenDuel}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors duration-150 hover:bg-violet-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Swords className="h-4 w-4" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'تحدي أونلاين بالكود (دويل)' : 'Online Duel (Code)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenFootballDraft}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-colors duration-150 hover:bg-emerald-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Users className="h-4 w-4" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'فوتبول درافت' : 'Football Draft'}</span>
             </button>
 
             <button
@@ -242,14 +274,14 @@ export function HomeView({
               <Pickaxe className="h-5 w-5 text-amber-500" aria-hidden="true" />
               <span>
                 {lang === 'ar'
-                  ? 'كريليون (الحفّار) — 7 أسئلة لكل لعبة'
-                  : 'Krillion Miner — 7 Prompts Per Game'}
+                  ? 'كريليون (الحفّار) — 300 سؤال تتجدد يومياً'
+                  : 'Krillion Miner — 300 Daily-Rotating Prompts'}
               </span>
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               {lang === 'ar'
-                ? 'كل ما كانت إجابتك أندر (نسبة أقل بين الناس) زادت نقاطك وحفرت أعمق!'
-                : 'Rarer answers with lower pick % earn more points and dig deeper!'}
+                ? 'تتغير الأسئلة تلقائياً كل يوم (7 أسئلة بكل جولة) — كل ما كانت إجابتك أندر زادت نقاطك وحفرت أعمق!'
+                : 'Fresh 7-question lineup rotates daily across all 20 games — rarer answers earn higher points and dig deeper!'}
             </p>
           </div>
           <button

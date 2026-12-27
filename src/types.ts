@@ -68,11 +68,15 @@ export type MiniGameId =
   | 'pattern'
   | 'football'
   | 'fps'
-  | 'merge';
+  | 'merge'
+  | 'cps'
+  | 'typing'
+  | 'stroop'
+  | 'chimp';
 
 export type MiniGameBestMap = Partial<Record<MiniGameId, number>>;
 
-export type ShooterMode = 'standard' | 'hardcore' | 'gungame';
+export type ShooterMode = 'standard' | 'hardcore' | 'gungame' | 'online_1v1';
 
 export type ShooterWeaponArchetype =
   | 'pistol'
@@ -111,4 +115,4 @@ export type ShooterWeaponId =
   | 'awp'
   | 'barrett';
 
-export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'KRILLION' | 'SHOOTER';
+export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'KRILLION' | 'SHOOTER' | 'FOOTBALL_DRAFT' | 'DUEL';

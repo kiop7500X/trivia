@@ -6,47 +6,71 @@ import * as THREE from 'three';
  */
 export function arenaRadiusAt(angle: number): number {
   return (
-    58 +
-    Math.sin(angle * 3 + 0.3) * 7.5 +
-    Math.cos(angle * 2 - 0.7) * 5.8 +
-    Math.sin(angle * 5 + 1.1) * 3.2
+    56 +
+    Math.sin(angle * 2 + 0.15) * 11.5 +
+    Math.cos(angle * 3 - 0.55) * 8.2 +
+    Math.sin(angle * 4 + 0.9) * 4.5 +
+    Math.cos(angle * 5 - 1.2) * 2.6
   );
 }
 
 /**
  * Deterministic continuous heightfield for the tactical shooter arena.
- * Creates real slopes, valleys, hills, sniper ridges, and gentle dunes
- * so the map is never flat while keeping every area walkable.
+ * Features:
+ * - Elongated non-square canyon perimeter
+ * - Deep sunken central combat pit/valley (~ -2.9m) with smooth walkable slopes
+ * - Secondary sunken drainage trench on the west/east mid approaches
+ * - Elevated North sniper ridge & South command plateau
+ * - Clear walkable Left (x ~ -38) and Right (x ~ +38) flanking paths
  */
 export function terrainHeightAt(x: number, z: number): number {
   const distFromCenter = Math.hypot(x, z);
   const angle = Math.atan2(z, x);
   const borderR = arenaRadiusAt(angle);
 
-  // Smooth rolling compound hills (up to ~+4.2m ridges and -1.8m dips)
-  const wave1 = Math.sin(x * 0.055 + 0.4) * Math.cos(z * 0.05 - 0.3) * 2.1;
-  const wave2 = Math.sin((x + z) * 0.085) * 0.85;
-  const wave3 = Math.cos(x * 0.12 - z * 0.09) * 0.4;
+  // Subtle natural rolling desert terrain
+  const wave1 = Math.sin(x * 0.052 + 0.4) * Math.cos(z * 0.048 - 0.25) * 1.45;
+  const wave2 = Math.sin((x - z) * 0.08) * 0.55;
 
-  // Raised northern sniper ridge
-  const northRidge = Math.exp(-((z + 34) ** 2) / 180) * Math.exp(-(x ** 2) / 1600) * 3.4;
+  // Raised northern sniper ridge & southern vantage plateau
+  const northRidge = Math.exp(-((z + 36) ** 2) / 160) * Math.exp(-(x ** 2) / 1500) * 3.6;
+  const southHill = Math.exp(-((z - 36) ** 2) / 190) * Math.exp(-(x ** 2) / 1500) * 2.6;
 
-  // Raised southern vantage plateau
-  const southHill = Math.exp(-((z - 34) ** 2) / 210) * Math.exp(-(x ** 2) / 1800) * 2.4;
+  // Pronounced sunken central lower pit/trench (walkable lower deck!)
+  const centerPit = -Math.exp(-((x ** 2) / 165 + (z ** 2) / 120)) * 2.95;
 
-  // Flank hills & central valley dip
-  const eastBump = Math.exp(-((x - 30) ** 2 + (z - 4) ** 2) / 260) * 2.6;
-  const westBump = Math.exp(-((x + 30) ** 2 + (z + 4) ** 2) / 260) * 2.5;
-  const centerDip = -Math.exp(-(x ** 2 + z ** 2) / 140) * 0.9;
+  // Sunken east-west connecting trench leading into the pit
+  const crossTrench =
+    -Math.exp(-(z ** 2) / 26) * Math.exp(-(x ** 2) / 680) * 1.35;
 
-  // Natural rocky canyon bowl rising smoothly beyond the irregular perimeter
+  // Flank elevated berms framing the left/right corridors
+  const eastBerm = Math.exp(-((x - 26) ** 2 + (z + 6) ** 2) / 150) * 2.4;
+  const westBerm = Math.exp(-((x + 26) ** 2 + (z - 6) ** 2) / 150) * 2.4;
+
+  // Smooth carved Left & Right side flanking lanes (x ≈ -38 and x ≈ +38)
+  const leftLaneMask = Math.exp(-((x + 39) ** 2) / 36) * Math.exp(-(z ** 2) / 1100);
+  const rightLaneMask = Math.exp(-((x - 39) ** 2) / 36) * Math.exp(-(z ** 2) / 1100);
+  const flankCarve = -(leftLaneMask + rightLaneMask) * 1.05;
+
+  // Natural rocky canyon bowl rising steeply beyond the irregular perimeter
   const outerDist = distFromCenter - borderR;
   const outerLift =
     outerDist > 0
-      ? Math.min(30, outerDist ** 1.32 * 0.22 + Math.sin(x * 0.04) * Math.cos(z * 0.04) * 4.5)
+      ? Math.min(32, outerDist ** 1.34 * 0.24 + Math.sin(x * 0.04) * Math.cos(z * 0.04) * 4.5)
       : 0;
 
-  return wave1 + wave2 + wave3 + northRidge + southHill + eastBump + westBump + centerDip + outerLift;
+  return (
+    wave1 +
+    wave2 +
+    northRidge +
+    southHill +
+    centerPit +
+    crossTrench +
+    eastBerm +
+    westBerm +
+    flankCarve +
+    outerLift
+  );
 }
 
 /**

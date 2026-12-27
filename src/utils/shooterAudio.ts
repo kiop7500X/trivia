@@ -322,3 +322,75 @@ export function playEmptyClick(): void {
   osc.start(now);
   osc.stop(now + 0.035);
 }
+
+export function playGrenadeThrowSound(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  const noise = ctx.createBufferSource();
+  noise.buffer = getNoiseBuffer(ctx);
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(900, now);
+  filter.frequency.exponentialRampToValueAtTime(320, now + 0.16);
+  filter.Q.value = 1.6;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.01, now);
+  gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  noise.start(now);
+  noise.stop(now + 0.2);
+
+  // Pin click metallic ping
+  const pin = ctx.createOscillator();
+  const pg = ctx.createGain();
+  pin.type = 'triangle';
+  pin.frequency.setValueAtTime(2200, now);
+  pin.frequency.exponentialRampToValueAtTime(1400, now + 0.05);
+  pg.gain.setValueAtTime(0.07, now);
+  pg.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+  pin.connect(pg);
+  pg.connect(ctx.destination);
+  pin.start(now);
+  pin.stop(now + 0.07);
+}
+
+export function playExplosionSound(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  const noise = ctx.createBufferSource();
+  noise.buffer = getNoiseBuffer(ctx);
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(1600, now);
+  filter.frequency.exponentialRampToValueAtTime(95, now + 0.85);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.62, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  noise.start(now);
+  noise.stop(now + 0.9);
+
+  const boom = ctx.createOscillator();
+  const bg = ctx.createGain();
+  boom.type = 'sine';
+  boom.frequency.setValueAtTime(135, now);
+  boom.frequency.exponentialRampToValueAtTime(24, now + 0.52);
+  bg.gain.setValueAtTime(0.58, now);
+  bg.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+  boom.connect(bg);
+  bg.connect(ctx.destination);
+  boom.start(now);
+  boom.stop(now + 0.58);
+}
+

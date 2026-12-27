@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "DuelRoom": {
+      "title": "DuelRoom",
+      "description": "Real-time 1v1 competitive or co-op room joined by a 6-character code.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$",
+          "description": "Unique 6-character uppercase room code."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the room creator."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display nickname of the host player (non-PII)."
+        },
+        "guestUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the joining player, or null before joining."
+        },
+        "guestName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Display nickname of the joining player, or null before joining."
+        },
+        "gameType": {
+          "type": "string",
+          "enum": ["trivia_vs", "trivia_coop", "cps"],
+          "description": "Competitive Trivia 1v1, Co-op Trivia team, or 5s CPS Speed Duel."
+        },
+        "gameId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Game identifier (e.g. minecraft, fortnite, random)."
+        },
+        "questionIds": {
+          "type": "array",
+          "description": "Synchronized question IDs (up to 10 integers)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"],
+          "description": "Current room lifecycle state."
+        },
+        "hostScore": {
+          "type": "integer",
+          "description": "Host score (0 to 1000)."
+        },
+        "guestScore": {
+          "type": "integer",
+          "description": "Guest score (0 to 1000)."
+        },
+        "hostProgress": {
+          "type": "integer",
+          "description": "Number of answered questions by host (0 to 10)."
+        },
+        "guestProgress": {
+          "type": "integer",
+          "description": "Number of answered questions by guest (0 to 10)."
+        },
+        "hostReady": {
+          "type": "boolean",
+          "description": "Whether host is ready to start."
+        },
+        "guestReady": {
+          "type": "boolean",
+          "description": "Whether guest is ready to start."
+        },
+        "hostDone": {
+          "type": "boolean",
+          "description": "Whether host finished the match."
+        },
+        "guestDone": {
+          "type": "boolean",
+          "description": "Whether guest finished the match."
+        },
+        "hostCps": {
+          "type": "number",
+          "description": "Host final CPS score (0 to 50)."
+        },
+        "guestCps": {
+          "type": "number",
+          "description": "Guest final CPS score (0 to 50)."
+        },
+        "winnerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of winner, 'draw', 'coop_win', 'coop_fail', or null."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of room creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last room update."
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostName",
+        "guestUid",
+        "guestName",
+        "gameType",
+        "gameId",
+        "questionIds",
+        "status",
+        "hostScore",
+        "guestScore",
+        "hostProgress",
+        "guestProgress",
+        "hostReady",
+        "guestReady",
+        "hostDone",
+        "guestDone",
+        "hostCps",
+        "guestCps",
+        "winnerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/duel_rooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/DuelRoom"
+      },
+      "description": "Live 1v1 competitive or co-op duel rooms addressed by 6-character code. No PII stored; list queries are denied."
+    }
+  }
+}

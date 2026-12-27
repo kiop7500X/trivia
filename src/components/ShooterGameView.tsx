@@ -5,20 +5,28 @@ import {
   ArrowLeft,
   ArrowRight,
   Crosshair,
+  Flame,
   Grid2x2,
   RotateCcw,
   Shield,
   Skull,
   Swords,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   Wind,
   X,
 } from 'lucide-react';
+import {
+  ShooterOnlinePanel,
+  type OnlineLobbyStatus,
+} from './shooter/ShooterOnlinePanel';
 import type { Language, ShooterMode, ShooterWeaponId } from '../types';
 import {
   playEmptyClick,
+  playExplosionSound,
+  playGrenadeThrowSound,
   playGunshot,
   playHitmarkerSound,
   playKillSound,
@@ -53,6 +61,7 @@ import {
 
 interface ShooterGameViewProps {
   lang: Language;
+  initialMode?: ShooterMode;
   soundEnabled: boolean;
   onToggleSound: () => void;
   onExit: () => void;
@@ -104,6 +113,12 @@ const BEST_KILLS_KEY = 'saha_alasila_shooter_best_kills_v1';
 const BEST_GG_TIME_KEY = 'saha_alasila_shooter_best_gg_sec_v1';
 const HEAL_INTERVAL_SEC = 8;
 const HEAL_AMOUNT = 20;
+const MEDKIT_SPAWN_INTERVAL_SEC = 10;
+const MEDKIT_HEAL_AMOUNT = 10;
+const GRENADE_COOLDOWN_SEC = 10;
+const GRENADE_DAMAGE = 50;
+const GRENADE_FUSE_SEC = 1.55;
+const GRENADE_RADIUS = 8.5;
 const EYE_HEIGHT = 1.68;
 const SLIDE_EYE_HEIGHT = 0.88;
 const PLAYER_RADIUS = 0.52;
@@ -193,6 +208,7 @@ const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export function ShooterGameView({
   lang,
+  initialMode = 'standard',
   soundEnabled,
   onToggleSound,
   onExit,
@@ -201,7 +217,7 @@ export function ShooterGameView({
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
   const mountRef = useRef<HTMLDivElement | null>(null);
 
-  const [mode, setMode] = useState<ShooterMode>('standard');
+  const [mode, setMode] = useState<ShooterMode>(initialMode);
   const [gameState, setGameState] = useState<'MENU' | 'PLAYING' | 'DEAD' | 'VICTORY'>('MENU');
   const [pointerLocked, setPointerLocked] = useState(false);
   const [activeWeapon, setActiveWeapon] = useState<ShooterWeaponId>('m4a1');
@@ -211,6 +227,9 @@ export function ShooterGameView({
   const [hp, setHp] = useState(100);
   const [healCountdown, setHealCountdown] = useState(HEAL_INTERVAL_SEC);
   const [healFlash, setHealFlash] = useState(false);
+  const [lastHealGain, setLastHealGain] = useState(HEAL_AMOUNT);
+  const [medkitActive, setMedkitActive] = useState(false);
+  const [medkitCountdown, setMedkitCountdown] = useState(MEDKIT_SPAWN_INTERVAL_SEC);
   const [kills, setKills] = useState(0);
   const [headshots, setHeadshots] = useState(0);
   const [bestKills, setBestKills] = useState<number>(() => loadNumber(BEST_KILLS_KEY));
@@ -223,10 +242,41 @@ export function ShooterGameView({
   const [sniperZoomHigh, setSniperZoomHigh] = useState(false);
   const [isSliding, setIsSliding] = useState(false);
   const [slideReadyPct, setSlideReadyPct] = useState(100);
+  const [grenadeCd, setGrenadeCd] = useState(0);
   const [hitmarker, setHitmarker] = useState<'normal' | 'head' | null>(null);
   const [damageFlash, setDamageFlash] = useState(false);
   const [killFeed, setKillFeed] = useState<KillFeedItem[]>([]);
   const [crosshairSpread, setCrosshairSpread] = useState(6);
+
+  // Online 1v1 (no Google login, WebSocket room codes, zero NPCs)
+  const [nickname, setNickname] = useState(() => {
+    try {
+      return localStorage.getItem('saha_shooter_nick_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [onlineLobbyStatus, setOnlineLobbyStatus] = useState<OnlineLobbyStatus>('idle');
+  const [onlineRoomCode, setOnlineRoomCode] = useState<string | null>(null);
+  const [onlineIsHost, setOnlineIsHost] = useState(false);
+  const [onlineOpponentName, setOnlineOpponentName] = useState<string | null>(null);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineMyKills, setOnlineMyKills] = useState(0);
+  const [onlineOppKills, setOnlineOppKills] = useState(0);
+  const [onlineTargetKills, setOnlineTargetKills] = useState(5);
+  const [onlineDead, setOnlineDead] = useState(false);
+  const [onlineWinner, setOnlineWinner] = useState<'me' | 'opp' | null>(null);
+
+  const nicknameRef = useRef(nickname);
+  nicknameRef.current = nickname;
+  const handleChangeNickname = useCallback((val: string) => {
+    setNickname(val);
+    try {
+      localStorage.setItem('saha_shooter_nick_v1', val);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
@@ -248,6 +298,12 @@ export function ShooterGameView({
     toggleAds: () => void;
     toggleSniperZoom: () => void;
     toggleArmory: () => void;
+    throwGrenade: () => void;
+    createOnlineRoom: () => void;
+    joinOnlineRoom: (code: string) => void;
+    startOnlineMatch: () => void;
+    rematchOnline: () => void;
+    leaveOnlineRoom: () => void;
   }>({
     startPlay: () => {},
     respawnPlayer: () => {},
@@ -257,6 +313,12 @@ export function ShooterGameView({
     toggleAds: () => {},
     toggleSniperZoom: () => {},
     toggleArmory: () => {},
+    throwGrenade: () => {},
+    createOnlineRoom: () => {},
+    joinOnlineRoom: () => {},
+    startOnlineMatch: () => {},
+    rematchOnline: () => {},
+    leaveOnlineRoom: () => {},
   });
 
   useEffect(() => {
@@ -313,11 +375,11 @@ export function ShooterGameView({
     );
     scene.add(skyDome);
 
-    // Warm Golden-Hour Daylight Rig (adjusted dynamically for Hardcore mode mood)
-    const hemi = new THREE.HemisphereLight(0x7ca3c9, 0x453628, 0.8);
+    // Richer Golden-Hour Daylight Rig + Muzzle Light + Drifting Dust Motes
+    const hemi = new THREE.HemisphereLight(0x9ec5f0, 0x5c4330, 0.92);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffdcb0, 1.75);
+    const sun = new THREE.DirectionalLight(0xffe1b5, 2.05);
     sun.position.set(58, 66, 38);
     sun.castShadow = !isSoftwareGl;
     sun.shadow.mapSize.width = 2048;
@@ -332,9 +394,38 @@ export function ShooterGameView({
     sun.shadow.normalBias = 0.03;
     scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x7098c9, 0.42);
+    const rim = new THREE.DirectionalLight(0x88b4e8, 0.62);
     rim.position.set(-48, 28, -54);
     scene.add(rim);
+
+    // Dynamic muzzle flash point light so shooting illuminates nearby walls & weapon
+    const muzzleLight = new THREE.PointLight(0xffb703, 0, 14, 2);
+    muzzleLight.position.set(0.25, -0.1, -0.9);
+    camera.add(muzzleLight);
+
+    // Ambient sunlit floating canyon dust motes for atmosphere
+    const dustCount = isSoftwareGl ? 60 : 180;
+    const dustPos = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 56;
+      dustPos[i * 3] = Math.cos(a) * r;
+      dustPos[i * 3 + 1] = 1.5 + Math.random() * 11;
+      dustPos[i * 3 + 2] = Math.sin(a) * r;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dustPoints = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({
+        color: 0xffe8c2,
+        size: 0.22,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      })
+    );
+    scene.add(dustPoints);
 
     // Materials with vertexColors enabled on terrain for elevation shading
     const outerGroundMat = new THREE.MeshStandardMaterial({
@@ -409,7 +500,7 @@ export function ShooterGameView({
 
     // Undulating Outer Desert Terrain (rolling canyon hills surrounding the arena)
     const outerTerrain = buildDisplacedTerrainMesh(480, 56, outerGroundMat, 0.32);
-    outerTerrain.position.y = -0.14;
+    outerTerrain.position.y = -0.35;
     scene.add(outerTerrain);
 
     // Organic Non-Square Canyon Basin Ground (irregular perimeter between ~47m and ~71m radius)
@@ -501,22 +592,54 @@ export function ShooterGameView({
       scene.add(ridge);
     }
 
-    // Center raised armored bunker hub (low dip valley surround + raised sniper spot!)
-    addBoxObstacle(0, 0, 8.5, 3.0, 3.2, oliveContainerMat);
-    addBoxObstacle(0, 0, 3.8, 2.2, 2.8, crateMat, 3.0, 0.2);
+    // Sunken Central Pit low tactical bunker & flanking side retaining barriers
+    addBoxObstacle(-5.5, 0, 2.2, 1.5, 5.2, sandbagMat);
+    addBoxObstacle(5.5, 0, 2.2, 1.5, 5.2, sandbagMat);
+    addBoxObstacle(0, 0, 3.2, 1.35, 3.2, crateMat);
 
-    // Tactical sloped ramps / platforms (jump onto hills or slide downhill!)
+    // Clear Left Flanking Corridor (x ≈ -39) & Right Flanking Corridor (x ≈ +39) guide walls
+    addBoxObstacle(-34.5, -14, 1.8, 2.4, 9.0, concreteWallMat, 0, 2.2);
+    addBoxObstacle(-34.5, 14, 1.8, 2.4, 9.0, concreteWallMat, 0, 2.2);
+    addBoxObstacle(-44.0, -4, 1.8, 2.8, 12.0, sandstoneWallMat, 0, 2.4);
+    addBoxObstacle(-44.0, 14, 1.8, 2.6, 9.0, sandstoneWallMat, 0, 2.4);
+
+    addBoxObstacle(34.5, -14, 1.8, 2.4, 9.0, concreteWallMat, 0, 2.2);
+    addBoxObstacle(34.5, 14, 1.8, 2.4, 9.0, concreteWallMat, 0, 2.2);
+    addBoxObstacle(44.0, -4, 1.8, 2.8, 12.0, sandstoneWallMat, 0, 2.4);
+    addBoxObstacle(44.0, 14, 1.8, 2.6, 9.0, sandstoneWallMat, 0, 2.4);
+
+    // Tactical lane guide beacons framing the sunken pit entry & left/right paths
+    const laneBeaconMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const beaconSpots: Array<[number, number]> = [
+      [-10, -10],
+      [10, -10],
+      [-10, 10],
+      [10, 10],
+      [-39, -24],
+      [-39, 24],
+      [39, -24],
+      [39, 24],
+    ];
+    for (const [bx, bz] of beaconSpots) {
+      const bgy = terrainHeightAt(bx, bz);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.4, 8), darkSteelMat);
+      post.position.set(bx, bgy + 0.65, bz);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), laneBeaconMat);
+      tip.position.set(bx, bgy + 1.42, bz);
+      scene.add(post, tip);
+    }
+
+    // Visual sunken-pit walkway markers flush with terrain slopes
     const makeRampVisual = (x: number, z: number, w: number, len: number, rotY: number, tiltX: number) => {
       const gy = terrainHeightAt(x, z);
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, len), concreteWallMat);
-      ramp.position.set(x, gy + 0.8, z);
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, len), concreteWallMat);
+      ramp.position.set(x, gy - 0.02, z);
       ramp.rotation.set(tiltX, rotY, 0);
-      ramp.castShadow = !isSoftwareGl;
       ramp.receiveShadow = true;
       scene.add(ramp);
     };
-    makeRampVisual(0, -10, 4.8, 9, 0, 0.2);
-    makeRampVisual(0, 10, 4.8, 9, 0, -0.2);
+    makeRampVisual(0, -11, 5.2, 8.5, 0, 0.22);
+    makeRampVisual(0, 11, 5.2, 8.5, 0, -0.22);
 
     // 4 Brick / Concrete / Sandstone Warehouses seated into rolling terrain
     addBoxObstacle(-26, -24, 15, 5.2, 2.2, brickWallMat, 0, 2.8);
@@ -730,6 +853,62 @@ export function ShooterGameView({
       });
     }
 
+    // Build 1 dedicated live human opponent soldier for Online 1v1 (hidden in bot modes)
+    const oppModel = buildNpcModel(
+      99,
+      {
+        name: 'RIVAL',
+        vestHex: 0x7c3aed,
+        suitHex: 0x2e1065,
+        helmetHex: 0x4c1d95,
+        visorHex: 0xf43f5e,
+      },
+      WEAPON_BY_ID.m4a1,
+      textures.contactShadowMap
+    );
+    oppModel.root.visible = false;
+    oppModel.bodyMesh.userData = { isOpponent: true, isHead: false };
+    oppModel.headMesh.userData = { isOpponent: true, isHead: true };
+    scene.add(oppModel.root);
+    const opponentHitTargets: THREE.Object3D[] = [oppModel.bodyMesh, oppModel.headMesh];
+
+    // Live online 1v1 simulation state
+    let ws: WebSocket | null = null;
+    let onlineMyId = '';
+    let onlineOppName = 'RIVAL';
+    let onlineMatchDead = false;
+    let onlineOppAlive = true;
+    let onlineOppHp = 100;
+    let onlineOppWalkPhase = 0;
+    let onlineOppFlashTimer = 0;
+    let onlineOppHitFlashTimer = 0;
+    let onlineOppDeathTilt = 0;
+    const onlineOppTargetPos = new THREE.Vector3(0, terrainHeightAt(0, -34), -34);
+    const onlineOppCurrentPos = new THREE.Vector3(0, terrainHeightAt(0, -34), -34);
+    let onlineOppTargetYaw = Math.PI;
+    let onlineOppCurrentYaw = Math.PI;
+    let onlineStateSendAcc = 0;
+
+    const setNpcsVisible = (visible: boolean) => {
+      for (const npc of npcs) {
+        npc.model.root.visible = visible;
+      }
+    };
+
+    const updateOppHpBar = (hpVal: number) => {
+      const ratio = Math.max(0, Math.min(1, hpVal / 100));
+      oppModel.hpBarFill.scale.x = Math.max(0.01, ratio);
+      oppModel.hpBarFill.position.x = -(1 - ratio) * 0.43;
+      const barMat = oppModel.hpBarFill.material as THREE.MeshBasicMaterial;
+      barMat.color.setHex(ratio > 0.55 ? 0x22c55e : ratio > 0.25 ? 0xf59e0b : 0xef4444);
+    };
+
+    const wsSend = (payload: Record<string, unknown>) => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    };
+
     const tracers: Tracer[] = [];
     const spawnTracer = (from: THREE.Vector3, to: THREE.Vector3, colorHex: number) => {
       const geo = new THREE.BufferGeometry().setFromPoints([from.clone(), to.clone()]);
@@ -742,6 +921,96 @@ export function ShooterGameView({
       scene.add(line);
       tracers.push({ line, life: 0.085, maxLife: 0.085 });
     };
+
+    // Hardcore-only 3D Medkit Pickup (+10 HP, spawns randomly every 10 seconds!)
+    const medkitGroup = new THREE.Group();
+    const medBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 0.58, 0.68),
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.35,
+        metalness: 0.15,
+        emissive: 0x10b981,
+        emissiveIntensity: 0.25,
+      })
+    );
+    medkitGroup.add(medBox);
+    const crossMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+    const crossTopA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.14), crossMat);
+    crossTopA.position.y = 0.31;
+    medkitGroup.add(crossTopA);
+    const crossTopB = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.42), crossMat);
+    crossTopB.position.y = 0.31;
+    medkitGroup.add(crossTopB);
+    const crossSideA = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.72), crossMat);
+    medkitGroup.add(crossSideA);
+    const crossSideB = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.32, 0.72), crossMat);
+    medkitGroup.add(crossSideB);
+    const medBeacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.48, 9.5, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    medBeacon.position.y = 4.6;
+    medkitGroup.add(medBeacon);
+    const medRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.02, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide,
+      })
+    );
+    medRing.rotation.x = -Math.PI / 2;
+    medRing.position.y = -0.32;
+    medkitGroup.add(medRing);
+    medkitGroup.visible = false;
+    scene.add(medkitGroup);
+
+    const medkitPos = new THREE.Vector3();
+    let medkitSpawned = false;
+    let medkitTimer = 0;
+    let lastMedkitCountdown = MEDKIT_SPAWN_INTERVAL_SEC;
+
+    // Frag Grenade system (G key, 10s cooldown, 50 splash damage)
+    interface ActiveGrenade {
+      mesh: THREE.Group;
+      led: THREE.Mesh;
+      pos: THREE.Vector3;
+      vel: THREE.Vector3;
+      fuse: number;
+      isRemote?: boolean;
+    }
+    interface ExplosionVfx {
+      group: THREE.Group;
+      fireball: THREE.Mesh;
+      ring: THREE.Mesh;
+      light: THREE.PointLight;
+      age: number;
+      maxAge: number;
+    }
+    const grenades: ActiveGrenade[] = [];
+    const explosions: ExplosionVfx[] = [];
+    let grenadeCooldownTimer = 0;
+    let lastGrenadeCdInt = 0;
+    let screenShake = 0;
+
+    const grenadeBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x3f4d36,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    const grenadeSpoonMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2428,
+      roughness: 0.35,
+      metalness: 0.8,
+    });
 
     // Player & simulation state
     const playerPos = new THREE.Vector3(0, startY, 34);
@@ -876,17 +1145,17 @@ export function ShooterGameView({
 
     const applyLightingForMode = (m: ShooterMode) => {
       if (m === 'hardcore') {
-        scene.fog = new THREE.Fog(0x6e5f4f, 36, 175);
-        scene.background = new THREE.Color(0x6e5f4f);
-        sun.intensity = 1.35;
-        hemi.intensity = 0.52;
-        renderer.toneMappingExposure = 0.85;
+        scene.fog = new THREE.Fog(0x7c6854, 42, 195);
+        scene.background = new THREE.Color(0x7c6854);
+        sun.intensity = 1.65;
+        hemi.intensity = 0.7;
+        renderer.toneMappingExposure = 0.94;
       } else {
-        scene.fog = new THREE.Fog(0x9a856b, 48, 225);
-        scene.background = new THREE.Color(0x9a856b);
-        sun.intensity = 1.75;
-        hemi.intensity = 0.8;
-        renderer.toneMappingExposure = 0.96;
+        scene.fog = new THREE.Fog(0xb4997a, 54, 245);
+        scene.background = new THREE.Color(0xb4997a);
+        sun.intensity = 2.05;
+        hemi.intensity = 0.92;
+        renderer.toneMappingExposure = 1.05;
       }
     };
 
@@ -952,7 +1221,211 @@ export function ShooterGameView({
       if (soundRef.current) playReloadSound();
     };
 
+    const detonateGrenade = (center: THREE.Vector3, isRemote = false) => {
+      if (soundRef.current) playExplosionSound();
+
+      // Explosion VFX (fireball + shockwave ring + point light)
+      const group = new THREE.Group();
+      group.position.copy(center);
+      const fireball = new THREE.Mesh(
+        new THREE.SphereGeometry(1.1, 14, 12),
+        new THREE.MeshBasicMaterial({
+          color: 0xff8c1a,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+        })
+      );
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.6, 1.35, 28),
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = Math.max(0.18, terrainHeightAt(center.x, center.z) - center.y + 0.25);
+      const light = new THREE.PointLight(0xff7b00, 14, 24);
+      light.position.y = 0.8;
+      group.add(fireball, ring, light);
+      scene.add(group);
+      explosions.push({ group, fireball, ring, light, age: 0, maxAge: 0.65 });
+
+      // Camera shake proportional to proximity
+      const pDist = center.distanceTo(playerPos);
+      if (pDist < 28) {
+        screenShake = Math.max(screenShake, (1 - pDist / 28) * 0.42);
+      }
+
+      // Online 1v1: server applies authoritative splash damage against opponent
+      if (modeRef.current === 'online_1v1') {
+        if (!isRemote) {
+          wsSend({
+            type: 'grenade_explode',
+            cx: center.x,
+            cy: center.y,
+            cz: center.z,
+          });
+        }
+        return;
+      }
+
+      // Splash damage (50 dmg inside core radius, smooth falloff to 8.5m)
+      let hitAny = false;
+      for (const npc of npcs) {
+        if (!npc.alive) continue;
+        const d = Math.hypot(npc.pos.x - center.x, npc.pos.z - center.z);
+        if (d > GRENADE_RADIUS) continue;
+        const falloff = d <= 5.5 ? 1 : Math.max(0.4, 1 - (d - 5.5) / (GRENADE_RADIUS - 5.5));
+        const dmg = Math.round(GRENADE_DAMAGE * falloff);
+        npc.hp -= dmg;
+        npc.hitFlashTimer = 0.18;
+        hitAny = true;
+
+        const ratio = Math.max(0, npc.hp / npc.maxHp);
+        npc.model.hpBarFill.scale.x = Math.max(0.01, ratio);
+        npc.model.hpBarFill.position.x = -(1 - ratio) * 0.43;
+        const barMat = npc.model.hpBarFill.material as THREE.MeshBasicMaterial;
+        barMat.color.setHex(ratio > 0.55 ? 0x22c55e : ratio > 0.25 ? 0xf59e0b : 0xef4444);
+
+        if (npc.hp <= 0) {
+          npc.alive = false;
+          npc.respawnTimer = modeRef.current === 'hardcore' ? 2.2 : 2.8;
+          npc.deathTilt = 0;
+          npc.model.labelGroup.visible = false;
+          npc.model.contactShadow.visible = false;
+          totalKills += 1;
+          setKills(totalKills);
+          if (totalKills > currentBestKills) {
+            currentBestKills = totalKills;
+            saveNumber(BEST_KILLS_KEY, currentBestKills);
+            setBestKills(currentBestKills);
+          }
+          if (soundRef.current) playKillSound();
+          killFeedCounter += 1;
+          const feedItem: KillFeedItem = {
+            id: killFeedCounter,
+            attacker: langRef.current === 'ar' ? 'أنت' : 'YOU',
+            attackerColor: 'text-amber-400',
+            victim: npc.name,
+            weapon: langRef.current === 'ar' ? 'قنبلة' : 'FRAG',
+            headshot: false,
+          };
+          setKillFeed((prev) => [feedItem, ...prev].slice(0, 5));
+
+          if (modeRef.current === 'gungame' && stateRef.current === 'PLAYING') {
+            if (ggIndex >= WEAPONS_25.length - 1) {
+              const elapsed = Math.round((performance.now() - ggStartTime) / 1000);
+              setVictorySec(elapsed);
+              if (currentBestGg === 0 || elapsed < currentBestGg) {
+                currentBestGg = elapsed;
+                saveNumber(BEST_GG_TIME_KEY, elapsed);
+                setBestGgSec(elapsed);
+              }
+              if (soundRef.current) playLevelUpSound();
+              setGameState('VICTORY');
+              stateRef.current = 'VICTORY';
+              firing = false;
+              adsActive = false;
+              setIsAds(false);
+              document.exitPointerLock?.();
+            } else {
+              ggIndex += 1;
+              const nextSpec = WEAPONS_25[ggIndex];
+              localAmmo[nextSpec.id] = {
+                mag: nextSpec.magSize,
+                reserve: nextSpec.reserveAmmo,
+              };
+              setGgTier(ggIndex + 1);
+              selectWeapon(nextSpec.id, true);
+              ggBannerTimer = 1.9;
+              setGgBanner(langRef.current === 'ar' ? nextSpec.nameAr : nextSpec.nameEn);
+              if (soundRef.current) playLevelUpSound();
+            }
+          }
+        }
+      }
+
+      // Mild self-splash only when standing very close to own grenade
+      if (stateRef.current === 'PLAYING' && pDist < 3.4) {
+        const selfDmg = Math.round(25 * (1 - pDist / 3.4));
+        if (selfDmg > 0) {
+          playerHp = Math.max(1, playerHp - selfDmg);
+          damageFlashTimer = 0.22;
+          setDamageFlash(true);
+          setHp(Math.round(playerHp));
+          if (soundRef.current) playPlayerHurtSound();
+        }
+      }
+
+      if (hitAny) {
+        hitmarkerTimer = 0.22;
+        setHitmarker('head');
+        if (soundRef.current) playHitmarkerSound(true);
+      }
+    };
+
+    const spawnGrenadeMesh = (startPos: THREE.Vector3, vel: THREE.Vector3, isRemote = false) => {
+      const gGroup = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), grenadeBodyMat);
+      body.scale.set(0.95, 1.15, 0.95);
+      const spoon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.19, 0.04), grenadeSpoonMat);
+      spoon.position.set(0.08, 0.04, 0);
+      const led = new THREE.Mesh(
+        new THREE.SphereGeometry(0.045, 8, 8),
+        new THREE.MeshBasicMaterial({ color: isRemote ? 0xf97316 : 0xff2222 })
+      );
+      led.position.set(0, 0.17, 0);
+      gGroup.add(body, spoon, led);
+      gGroup.position.copy(startPos);
+      scene.add(gGroup);
+
+      grenades.push({
+        mesh: gGroup,
+        led,
+        pos: startPos.clone(),
+        vel: vel.clone(),
+        fuse: GRENADE_FUSE_SEC,
+        isRemote,
+      });
+    };
+
+    const throwGrenade = () => {
+      if (stateRef.current !== 'PLAYING' || armoryOpenRef.current || onlineMatchDead) return;
+      if (grenadeCooldownTimer > 0) return;
+
+      grenadeCooldownTimer = GRENADE_COOLDOWN_SEC;
+      lastGrenadeCdInt = GRENADE_COOLDOWN_SEC;
+      setGrenadeCd(GRENADE_COOLDOWN_SEC);
+      if (soundRef.current) playGrenadeThrowSound();
+
+      _raycaster.setFromCamera(_ndcCenter, camera);
+      const throwDir = _raycaster.ray.direction.clone().normalize();
+      const startPos = camera.position.clone().addScaledVector(throwDir, 0.85);
+      startPos.y -= 0.14;
+      const vel = throwDir.multiplyScalar(22);
+      vel.y += 6.2;
+
+      spawnGrenadeMesh(startPos, vel, false);
+
+      if (modeRef.current === 'online_1v1') {
+        wsSend({
+          type: 'grenade',
+          sx: startPos.x,
+          sy: startPos.y,
+          sz: startPos.z,
+          vx: vel.x,
+          vy: vel.y,
+          vz: vel.z,
+        });
+      }
+    };
+
     const fireShot = () => {
+      if (onlineMatchDead) return;
       const spec = WEAPON_BY_ID[currentWeapon];
       const bucket = localAmmo[currentWeapon];
       if (isReloading || fireTimer > 0) return;
@@ -1003,6 +1476,56 @@ export function ShooterGameView({
         const wallDist = wallHits.length > 0 ? wallHits[0].distance : 185;
         const endPoint =
           wallHits.length > 0 ? wallHits[0].point : _origin.clone().addScaledVector(_dir, 145);
+
+        if (modeRef.current === 'online_1v1') {
+          let hitOpp = false;
+          if (onlineOppAlive && oppModel.root.visible) {
+            const oppHits = _raycaster.intersectObjects(opponentHitTargets, true);
+            for (const h of oppHits) {
+              if (h.distance >= wallDist) break;
+              const data = h.object.userData as { isOpponent?: boolean; isHead?: boolean };
+              if (!data.isOpponent) continue;
+              hitOpp = true;
+              anyHit = true;
+              const isHead = Boolean(data.isHead);
+              if (isHead) anyHead = true;
+              onlineOppHitFlashTimer = 0.14;
+              spawnTracer(_origin, h.point, tracerColor);
+              wsSend({
+                type: 'shoot',
+                fx: _origin.x,
+                fy: _origin.y,
+                fz: _origin.z,
+                tx: h.point.x,
+                ty: h.point.y,
+                tz: h.point.z,
+                weaponId: currentWeapon,
+                color: tracerColor,
+              });
+              wsSend({
+                type: 'hit',
+                weaponId: currentWeapon,
+                headshot: isHead,
+              });
+              break;
+            }
+          }
+          if (!hitOpp) {
+            spawnTracer(_origin, endPoint, tracerColor);
+            wsSend({
+              type: 'shoot',
+              fx: _origin.x,
+              fy: _origin.y,
+              fz: _origin.z,
+              tx: endPoint.x,
+              ty: endPoint.y,
+              tz: endPoint.z,
+              weaponId: currentWeapon,
+              color: tracerColor,
+            });
+          }
+          continue;
+        }
 
         const hits = _raycaster.intersectObjects(npcHitTargets, true);
         let hitNpc = false;
@@ -1161,10 +1684,31 @@ export function ShooterGameView({
       applyLightingForMode(chosenMode);
 
       clearAllTracers();
+      for (const g of grenades) scene.remove(g.mesh);
+      grenades.length = 0;
+      for (const ex of explosions) {
+        scene.remove(ex.group);
+        ex.fireball.geometry.dispose();
+        (ex.fireball.material as THREE.MeshBasicMaterial).dispose();
+        ex.ring.geometry.dispose();
+        (ex.ring.material as THREE.MeshBasicMaterial).dispose();
+      }
+      explosions.length = 0;
+      grenadeCooldownTimer = 0;
+      lastGrenadeCdInt = 0;
+      setGrenadeCd(0);
+      screenShake = 0;
 
-      maxPlayerHp = chosenMode === 'hardcore' ? 65 : 100;
+      maxPlayerHp = 100;
       playerHp = maxPlayerHp;
       setHp(playerHp);
+      setLastHealGain(chosenMode === 'hardcore' ? MEDKIT_HEAL_AMOUNT : HEAL_AMOUNT);
+      medkitSpawned = false;
+      medkitTimer = 0;
+      lastMedkitCountdown = MEDKIT_SPAWN_INTERVAL_SEC;
+      medkitGroup.visible = false;
+      setMedkitActive(false);
+      setMedkitCountdown(MEDKIT_SPAWN_INTERVAL_SEC);
       totalKills = 0;
       totalHeadshots = 0;
       setKills(0);
@@ -1224,31 +1768,41 @@ export function ShooterGameView({
         selectWeapon('m4a1', true);
       }
 
+      // In online_1v1: hide ALL NPCs; in solo modes: hide opponent soldier & show NPCs!
+      const isOnline = chosenMode === 'online_1v1';
+      setNpcsVisible(!isOnline);
+      oppModel.root.visible = isOnline;
+      onlineMatchDead = false;
+      setOnlineDead(false);
+      setOnlineWinner(null);
+
       // Freshly randomize EVERY soldier's position, team engagement cooldown, HP, and patrol target across the basin
-      const placedPositions: Array<{ x: number; z: number }> = [];
-      for (const npc of npcs) {
-        const sp = pickFreshNpcPosition(playerPos.x, playerPos.z, placedPositions);
-        npc.pos.copy(sp);
-        npc.hp = npc.maxHp;
-        npc.alive = true;
-        npc.respawnTimer = 0;
-        npc.deathTilt = 0;
-        npc.flashTimer = 0;
-        npc.hitFlashTimer = 0;
-        npc.fireCooldown = 0.8 + Math.random() * 1.4;
-        npc.walkPhase = Math.random() * Math.PI * 2;
-        npc.patrolTarget.copy(pickPatrol(npc.id));
-        const bMat = npc.model.bodyMesh.material as THREE.MeshStandardMaterial;
-        bMat.emissive.setHex(0x000000);
-        bMat.emissiveIntensity = 0;
-        (npc.model.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0;
-        npc.model.root.position.copy(sp);
-        npc.model.root.rotation.set(0, Math.random() * Math.PI * 2, 0);
-        npc.model.labelGroup.visible = true;
-        npc.model.contactShadow.visible = true;
-        npc.model.hpBarFill.scale.x = 1;
-        npc.model.hpBarFill.position.x = 0;
-        (npc.model.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(0x22c55e);
+      if (!isOnline) {
+        const placedPositions: Array<{ x: number; z: number }> = [];
+        for (const npc of npcs) {
+          const sp = pickFreshNpcPosition(playerPos.x, playerPos.z, placedPositions);
+          npc.pos.copy(sp);
+          npc.hp = npc.maxHp;
+          npc.alive = true;
+          npc.respawnTimer = 0;
+          npc.deathTilt = 0;
+          npc.flashTimer = 0;
+          npc.hitFlashTimer = 0;
+          npc.fireCooldown = 0.8 + Math.random() * 1.4;
+          npc.walkPhase = Math.random() * Math.PI * 2;
+          npc.patrolTarget.copy(pickPatrol(npc.id));
+          const bMat = npc.model.bodyMesh.material as THREE.MeshStandardMaterial;
+          bMat.emissive.setHex(0x000000);
+          bMat.emissiveIntensity = 0;
+          (npc.model.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0;
+          npc.model.root.position.copy(sp);
+          npc.model.root.rotation.set(0, Math.random() * Math.PI * 2, 0);
+          npc.model.labelGroup.visible = true;
+          npc.model.contactShadow.visible = true;
+          npc.model.hpBarFill.scale.x = 1;
+          npc.model.hpBarFill.position.x = 0;
+          (npc.model.hpBarFill.material as THREE.MeshBasicMaterial).color.setHex(0x22c55e);
+        }
       }
     };
 
@@ -1258,8 +1812,338 @@ export function ShooterGameView({
       }
     };
 
+    const disconnectSocket = () => {
+      if (ws) {
+        try {
+          wsSend({ type: 'leave_room' });
+          ws.close();
+        } catch {
+          // ignore close errors
+        }
+        ws = null;
+      }
+      oppModel.root.visible = false;
+      setNpcsVisible(true);
+      setOnlineLobbyStatus('idle');
+      setOnlineRoomCode(null);
+      setOnlineOpponentName(null);
+      setOnlineIsHost(false);
+      setOnlineDead(false);
+    };
+
+    const ensureSocket = (onOpenSend: () => void) => {
+      setOnlineError(null);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        onOpenSend();
+        return;
+      }
+      if (ws) {
+        try { ws.close(); } catch { /* ignore */ }
+      }
+      setOnlineLobbyStatus('connecting');
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(`${proto}//${window.location.host}/ws/shooter`);
+      ws = socket;
+
+      socket.onopen = () => {
+        onOpenSend();
+      };
+
+      socket.onerror = () => {
+        setOnlineError(
+          langRef.current === 'ar' ? 'تعذّر الاتصال بخادم اللعب المباشر.' : 'Failed to connect to multiplayer server.'
+        );
+        setOnlineLobbyStatus('idle');
+      };
+
+      socket.onclose = () => {
+        if (ws === socket) {
+          ws = null;
+          setOnlineLobbyStatus('idle');
+        }
+      };
+
+      socket.onmessage = (evt) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(String(evt.data));
+        } catch {
+          return;
+        }
+        const type = String(msg.type || '');
+
+        if (type === 'error') {
+          const errCode = String(msg.code || '');
+          const arMap: Record<string, string> = {
+            invalid_code: 'أدخل كود غرفة صحيح (6 أحرف/أرقام).',
+            room_not_found: 'لا توجد غرفة بهذا الكود.',
+            room_full: 'الغرفة ممتلئة بالفعل (1v1 فقط).',
+            server_full: 'الخادم مزدحم حالياً، حاول بعد قليل.',
+          };
+          const enMap: Record<string, string> = {
+            invalid_code: 'Enter a valid 6-character room code.',
+            room_not_found: 'No room found with this code.',
+            room_full: 'Room is already full (1v1 only).',
+            server_full: 'Server is full, try again shortly.',
+          };
+          setOnlineError((langRef.current === 'ar' ? arMap[errCode] : enMap[errCode]) || errCode);
+          setOnlineLobbyStatus('idle');
+          return;
+        }
+
+        if (type === 'room_created') {
+          onlineMyId = String(msg.youId);
+          setOnlineRoomCode(String(msg.code));
+          setOnlineIsHost(true);
+          setOnlineOpponentName(null);
+          setOnlineTargetKills(Number(msg.targetKills) || 5);
+          setOnlineLobbyStatus('waiting');
+          return;
+        }
+
+        if (type === 'room_joined') {
+          onlineMyId = String(msg.youId);
+          setOnlineRoomCode(String(msg.code));
+          setOnlineIsHost(false);
+          const opp = msg.opponent as { name?: string } | undefined;
+          onlineOppName = opp?.name || 'RIVAL';
+          setOnlineOpponentName(onlineOppName);
+          setOnlineTargetKills(Number(msg.targetKills) || 5);
+          setOnlineLobbyStatus('ready');
+          return;
+        }
+
+        if (type === 'opponent_joined') {
+          const opp = msg.opponent as { name?: string } | undefined;
+          onlineOppName = opp?.name || 'RIVAL';
+          setOnlineOpponentName(onlineOppName);
+          setOnlineLobbyStatus('ready');
+          return;
+        }
+
+        if (type === 'peer_left') {
+          oppModel.root.visible = false;
+          setOnlineOpponentName(null);
+          setOnlineLobbyStatus('waiting');
+          setOnlineDead(false);
+          onlineMatchDead = false;
+          setOnlineError(
+            langRef.current === 'ar' ? 'غادر خصمك الغرفة.' : 'Your opponent left the room.'
+          );
+          if (stateRef.current !== 'MENU') {
+            setGameState('MENU');
+            stateRef.current = 'MENU';
+            document.exitPointerLock?.();
+          }
+          return;
+        }
+
+        if (type === 'match_start') {
+          const spawns = (msg.spawns ?? {}) as Record<string, { x: number; z: number; yaw: number }>;
+          const playersArr = (msg.players ?? []) as Array<{ id: string; name: string }>;
+          const other = playersArr.find((p) => p.id !== onlineMyId);
+          if (other) {
+            onlineOppName = other.name;
+            setOnlineOpponentName(other.name);
+          }
+          setOnlineTargetKills(Number(msg.targetKills) || 5);
+          setOnlineMyKills(0);
+          setOnlineOppKills(0);
+          setOnlineWinner(null);
+          setOnlineDead(false);
+          onlineMatchDead = false;
+          onlineOppAlive = true;
+          onlineOppHp = 100;
+          onlineOppDeathTilt = 0;
+
+          resetSession('online_1v1');
+          const mySpawn = spawns[onlineMyId];
+          if (mySpawn) {
+            const sy = terrainHeightAt(mySpawn.x, mySpawn.z) + EYE_HEIGHT;
+            playerPos.set(mySpawn.x, sy, mySpawn.z);
+            yaw = mySpawn.yaw;
+            pitch = 0;
+          }
+          const oppEntry = Object.entries(spawns).find(([id]) => id !== onlineMyId);
+          if (oppEntry) {
+            const sp = oppEntry[1];
+            const ogy = terrainHeightAt(sp.x, sp.z);
+            onlineOppTargetPos.set(sp.x, ogy, sp.z);
+            onlineOppCurrentPos.copy(onlineOppTargetPos);
+            onlineOppTargetYaw = sp.yaw;
+            onlineOppCurrentYaw = sp.yaw;
+            oppModel.root.position.copy(onlineOppCurrentPos);
+            oppModel.root.rotation.set(0, sp.yaw, 0);
+          }
+          oppModel.root.visible = true;
+          oppModel.labelGroup.visible = true;
+          oppModel.contactShadow.visible = true;
+          updateOppHpBar(100);
+
+          setGameState('PLAYING');
+          stateRef.current = 'PLAYING';
+          requestLock();
+          return;
+        }
+
+        if (type === 'peer_state') {
+          const px = Number(msg.x) || 0;
+          const pz = Number(msg.z) || 0;
+          onlineOppTargetPos.set(px, terrainHeightAt(px, pz), pz);
+          onlineOppTargetYaw = Number(msg.yaw) || 0;
+          onlineOppAlive = Boolean(msg.alive);
+          onlineOppHp = Number(msg.hp) ?? 100;
+          updateOppHpBar(onlineOppHp);
+          return;
+        }
+
+        if (type === 'peer_shoot') {
+          const from = new THREE.Vector3(Number(msg.fx), Number(msg.fy), Number(msg.fz));
+          const to = new THREE.Vector3(Number(msg.tx), Number(msg.ty), Number(msg.tz));
+          const col = Number(msg.color) || 0xf43f5e;
+          spawnTracer(from, to, col);
+          onlineOppFlashTimer = 0.08;
+          const wId = String(msg.weaponId || 'm4a1') as ShooterWeaponId;
+          const wSpec = WEAPON_BY_ID[wId] ?? WEAPON_BY_ID.m4a1;
+          if (soundRef.current) playGunshot(wSpec.archetype, 0.35, Boolean(wSpec.hasSuppressor));
+          return;
+        }
+
+        if (type === 'peer_grenade') {
+          const startPos = new THREE.Vector3(Number(msg.sx), Number(msg.sy), Number(msg.sz));
+          const vel = new THREE.Vector3(Number(msg.vx), Number(msg.vy), Number(msg.vz));
+          if (soundRef.current) playGrenadeThrowSound();
+          spawnGrenadeMesh(startPos, vel, true);
+          return;
+        }
+
+        if (type === 'damage_event') {
+          const victimId = String(msg.victimId || '');
+          const nextHp = Number(msg.hp) ?? 0;
+          if (victimId === onlineMyId) {
+            playerHp = nextHp;
+            setHp(Math.round(playerHp));
+            damageFlashTimer = 0.24;
+            setDamageFlash(true);
+            if (soundRef.current) playPlayerHurtSound();
+          } else {
+            onlineOppHp = nextHp;
+            onlineOppHitFlashTimer = 0.14;
+            updateOppHpBar(nextHp);
+          }
+          return;
+        }
+
+        if (type === 'kill_event') {
+          const attackerId = String(msg.attackerId || '');
+          const victimId = String(msg.victimId || '');
+          const scores = (msg.scores ?? {}) as Record<string, number>;
+          const myS = scores[onlineMyId] ?? 0;
+          const oppEntry = Object.entries(scores).find(([id]) => id !== onlineMyId);
+          setOnlineMyKills(myS);
+          setOnlineOppKills(oppEntry ? oppEntry[1] : 0);
+
+          const isMeAttacker = attackerId === onlineMyId;
+          const isHead = Boolean(msg.headshot);
+          const wId = String(msg.weaponId || 'm4a1');
+          const wLabel =
+            wId === 'frag'
+              ? langRef.current === 'ar' ? 'قنبلة' : 'FRAG'
+              : WEAPON_BY_ID[wId as ShooterWeaponId]
+                ? langRef.current === 'ar'
+                  ? WEAPON_BY_ID[wId as ShooterWeaponId].shortAr
+                  : WEAPON_BY_ID[wId as ShooterWeaponId].shortEn
+                : wId;
+
+          killFeedCounter += 1;
+          setKillFeed((prev) =>
+            [
+              {
+                id: killFeedCounter,
+                attacker: isMeAttacker ? (langRef.current === 'ar' ? 'أنت' : 'YOU') : onlineOppName,
+                attackerColor: isMeAttacker ? 'text-amber-400' : 'text-violet-300',
+                victim: victimId === onlineMyId ? (langRef.current === 'ar' ? 'أنت' : 'YOU') : onlineOppName,
+                weapon: wLabel,
+                headshot: isHead,
+              },
+              ...prev,
+            ].slice(0, 5)
+          );
+
+          if (soundRef.current) {
+            if (isMeAttacker) playKillSound();
+            else playPlayerHurtSound();
+          }
+
+          if (victimId === onlineMyId) {
+            onlineMatchDead = true;
+            setOnlineDead(true);
+            firing = false;
+            adsActive = false;
+            setIsAds(false);
+          } else {
+            onlineOppAlive = false;
+            onlineOppDeathTilt = 0;
+            oppModel.labelGroup.visible = false;
+            oppModel.contactShadow.visible = false;
+          }
+          return;
+        }
+
+        if (type === 'respawn') {
+          const pId = String(msg.playerId || '');
+          const rx = Number(msg.x) || 0;
+          const rz = Number(msg.z) || 0;
+          const rYaw = Number(msg.yaw) || 0;
+          if (pId === onlineMyId) {
+            playerPos.set(rx, terrainHeightAt(rx, rz) + EYE_HEIGHT, rz);
+            yaw = rYaw;
+            pitch = 0;
+            playerHp = 100;
+            setHp(100);
+            onlineMatchDead = false;
+            setOnlineDead(false);
+          } else {
+            const ry = terrainHeightAt(rx, rz);
+            onlineOppTargetPos.set(rx, ry, rz);
+            onlineOppCurrentPos.copy(onlineOppTargetPos);
+            onlineOppTargetYaw = rYaw;
+            onlineOppCurrentYaw = rYaw;
+            onlineOppAlive = true;
+            onlineOppHp = 100;
+            onlineOppDeathTilt = 0;
+            oppModel.root.position.copy(onlineOppCurrentPos);
+            oppModel.root.rotation.set(0, rYaw, 0);
+            oppModel.labelGroup.visible = true;
+            oppModel.contactShadow.visible = true;
+            updateOppHpBar(100);
+          }
+          return;
+        }
+
+        if (type === 'match_over') {
+          const winnerId = String(msg.winnerId || '');
+          const scores = (msg.scores ?? {}) as Record<string, number>;
+          setOnlineMyKills(scores[onlineMyId] ?? 0);
+          const oppEntry = Object.entries(scores).find(([id]) => id !== onlineMyId);
+          setOnlineOppKills(oppEntry ? oppEntry[1] : 0);
+          setOnlineWinner(winnerId === onlineMyId ? 'me' : 'opp');
+          if (soundRef.current) playLevelUpSound();
+          firing = false;
+          adsActive = false;
+          setIsAds(false);
+          onlineMatchDead = false;
+          setOnlineDead(false);
+          setGameState('VICTORY');
+          stateRef.current = 'VICTORY';
+          document.exitPointerLock?.();
+        }
+      };
+    };
+
     actionsRef.current = {
       startPlay: (chosenMode: ShooterMode) => {
+        if (chosenMode === 'online_1v1') return;
         resetSession(chosenMode);
         setGameState('PLAYING');
         stateRef.current = 'PLAYING';
@@ -1284,6 +2168,33 @@ export function ShooterGameView({
       toggleAds,
       toggleSniperZoom,
       toggleArmory,
+      throwGrenade,
+      createOnlineRoom: () => {
+        ensureSocket(() => {
+          wsSend({
+            type: 'create_room',
+            name: nicknameRef.current.trim() || (langRef.current === 'ar' ? 'لاعب 1' : 'Player 1'),
+          });
+        });
+      },
+      joinOnlineRoom: (code: string) => {
+        ensureSocket(() => {
+          wsSend({
+            type: 'join_room',
+            code: code.trim().toUpperCase(),
+            name: nicknameRef.current.trim() || (langRef.current === 'ar' ? 'لاعب 2' : 'Player 2'),
+          });
+        });
+      },
+      startOnlineMatch: () => {
+        wsSend({ type: 'start_match' });
+      },
+      rematchOnline: () => {
+        wsSend({ type: 'rematch' });
+      },
+      leaveOnlineRoom: () => {
+        disconnectSocket();
+      },
     };
 
     let dragLooking = false;
@@ -1350,6 +2261,14 @@ export function ShooterGameView({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight' ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown'
+      ) {
+        e.preventDefault();
+      }
       keys[e.code] = true;
       if (stateRef.current !== 'PLAYING') return;
       if (e.code === 'KeyB') {
@@ -1374,6 +2293,10 @@ export function ShooterGameView({
         }
       }
       if (e.code === 'KeyR') triggerReload();
+      if (e.code === 'KeyG') {
+        e.preventDefault();
+        throwGrenade();
+      }
       if (e.code === 'KeyQ') toggleAds();
       if (e.code === 'KeyF') toggleSniperZoom();
       if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
@@ -1395,6 +2318,11 @@ export function ShooterGameView({
       keys[e.code] = false;
     };
 
+    const onBlur = () => {
+      for (const k of Object.keys(keys)) keys[k] = false;
+      firing = false;
+    };
+
     const onResize = () => {
       if (!mount) return;
       const w = mount.clientWidth || window.innerWidth;
@@ -1411,6 +2339,7 @@ export function ShooterGameView({
     window.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('resize', onResize);
     renderer.domElement.addEventListener('contextmenu', onContextMenu);
 
@@ -1482,7 +2411,7 @@ export function ShooterGameView({
           }
         }
 
-        if (firing && spec.auto && !isReloading && !armoryOpenRef.current) {
+        if (firing && spec.auto && !isReloading && !armoryOpenRef.current && !onlineMatchDead) {
           fireShot();
         }
 
@@ -1500,7 +2429,7 @@ export function ShooterGameView({
 
         let moving = false;
         let sprint = false;
-        if (!armoryOpenRef.current) {
+        if (!armoryOpenRef.current && !onlineMatchDead) {
           if (slideTimer > 0) {
             slideTimer = Math.max(0, slideTimer - dt);
             // Realistic downhill slide boost!
@@ -1526,7 +2455,7 @@ export function ShooterGameView({
             moving = _move.lengthSq() > 0.01;
             if (moving) _move.normalize();
             sprint = Boolean(keys['ShiftLeft'] || keys['ShiftRight']) && !adsActive;
-            const speed = adsActive ? 4.6 : sprint ? 11.4 : 7.6;
+            const speed = adsActive ? 5.8 : sprint ? 11.4 : 7.6;
             playerPos.x += _move.x * speed * dt;
             playerPos.z += _move.z * speed * dt;
           }
@@ -1545,7 +2474,10 @@ export function ShooterGameView({
           adsActive && spec.scopeType === 'sniper'
             ? Math.cos(now * 0.0021) * 0.0016 * (slideTimer > 0 ? 0.35 : 1)
             : 0;
-        _euler.set(pitch + swayY, yaw + swayX, camRoll, 'YXZ');
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 1.4);
+        const shakeX = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 0.14 : 0;
+        const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake * 0.14 : 0;
+        _euler.set(pitch + swayY + shakeY, yaw + swayX + shakeX, camRoll, 'YXZ');
         camera.quaternion.setFromEuler(_euler);
 
         // Smooth terrain-following vertical gravity & hill climbing
@@ -1574,7 +2506,8 @@ export function ShooterGameView({
 
         const vm = viewModels[currentWeapon];
         const hideForScope =
-          adsActive && (spec.scopeType === 'sniper' || spec.scopeType === 'acog');
+          adsActive &&
+          (spec.scopeType === 'sniper' || spec.scopeType === 'acog' || spec.scopeType === 'holo');
         vm.group.visible = !hideForScope;
         if (moving && onGround && slideTimer <= 0) bobTime += dt * (sprint ? 12.5 : 8.5);
         weaponKick = THREE.MathUtils.damp(weaponKick, 0, 14, dt);
@@ -1592,8 +2525,94 @@ export function ShooterGameView({
           muzzleTimer -= dt;
           (vm.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0.92;
           vm.muzzleFlash.rotation.z += dt * 45;
+          muzzleLight.intensity = 4.2;
         } else {
           (vm.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0;
+          muzzleLight.intensity = THREE.MathUtils.damp(muzzleLight.intensity, 0, 22, dt);
+        }
+
+        // Subtle drifting canyon dust motes
+        dustPoints.rotation.y += dt * 0.015;
+
+        // Frag grenade cooldown update
+        if (grenadeCooldownTimer > 0) {
+          grenadeCooldownTimer = Math.max(0, grenadeCooldownTimer - dt);
+          const nextInt = Math.ceil(grenadeCooldownTimer);
+          if (nextInt !== lastGrenadeCdInt) {
+            lastGrenadeCdInt = nextInt;
+            setGrenadeCd(nextInt);
+          }
+        }
+
+        // Active thrown grenades physics & bounce
+        for (let i = grenades.length - 1; i >= 0; i--) {
+          const g = grenades[i];
+          g.fuse -= dt;
+          g.vel.y -= GRAVITY * dt;
+          g.pos.addScaledVector(g.vel, dt);
+          g.mesh.rotation.x += dt * 9.5;
+          g.mesh.rotation.z += dt * 6.5;
+
+          const gy = terrainHeightAt(g.pos.x, g.pos.z) + 0.16;
+          if (g.pos.y < gy) {
+            g.pos.y = gy;
+            g.vel.y = -g.vel.y * 0.42;
+            g.vel.x *= 0.72;
+            g.vel.z *= 0.72;
+          }
+          for (const c of colliders) {
+            if (
+              g.pos.x > c.minX - 0.18 &&
+              g.pos.x < c.maxX + 0.18 &&
+              g.pos.z > c.minZ - 0.18 &&
+              g.pos.z < c.maxZ + 0.18 &&
+              g.pos.y < c.maxY + 0.16
+            ) {
+              if (g.pos.y > c.maxY - 0.35) {
+                g.pos.y = c.maxY + 0.16;
+                g.vel.y = Math.abs(g.vel.y) * 0.38;
+              } else {
+                g.vel.x *= -0.5;
+                g.vel.z *= -0.5;
+              }
+            }
+          }
+
+          g.mesh.position.copy(g.pos);
+          // Blinking warning LED speeds up right before detonation
+          const blinkRate = g.fuse < 0.55 ? 28 : 11;
+          (g.led.material as THREE.MeshBasicMaterial).color.setHex(
+            Math.sin(now * 0.001 * blinkRate) > 0 ? 0xff2222 : 0x330000
+          );
+
+          if (g.fuse <= 0) {
+            const boomPos = g.pos.clone();
+            const isRemote = Boolean(g.isRemote);
+            scene.remove(g.mesh);
+            grenades.splice(i, 1);
+            detonateGrenade(boomPos, isRemote);
+          }
+        }
+
+        // Explosion VFX animation
+        for (let i = explosions.length - 1; i >= 0; i--) {
+          const ex = explosions[i];
+          ex.age += dt;
+          const p = ex.age / ex.maxAge;
+          const fbScale = 1 + p * 4.8;
+          ex.fireball.scale.setScalar(fbScale);
+          (ex.fireball.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.92 * (1 - p));
+          ex.ring.scale.setScalar(1 + p * 6.5);
+          (ex.ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - p));
+          ex.light.intensity = Math.max(0, 14 * (1 - p * 1.4));
+          if (ex.age >= ex.maxAge) {
+            scene.remove(ex.group);
+            ex.fireball.geometry.dispose();
+            (ex.fireball.material as THREE.MeshBasicMaterial).dispose();
+            ex.ring.geometry.dispose();
+            (ex.ring.material as THREE.MeshBasicMaterial).dispose();
+            explosions.splice(i, 1);
+          }
         }
 
         const nextSpread = Math.round(adsActive ? 2 : 5 + (moving ? 6 : 0) + weaponKick * 65);
@@ -1602,33 +2621,154 @@ export function ShooterGameView({
           setCrosshairSpread(nextSpread);
         }
 
-        // Periodic +20 HP regen every 8 seconds (disabled in HARDCORE mode!)
-        if (modeRef.current !== 'hardcore' && playerHp < maxPlayerHp) {
-          healTimer += dt;
-          if (healTimer >= HEAL_INTERVAL_SEC) {
-            healTimer -= HEAL_INTERVAL_SEC;
-            playerHp = Math.min(maxPlayerHp, playerHp + HEAL_AMOUNT);
-            setHp(Math.round(playerHp));
-            healFlashTimer = 1.0;
-            setHealFlash(true);
+        // Periodic +20 HP regen every 8 seconds in Standard/Gun Game,
+        // random +10 HP Medkit pickup every 10s in HARDCORE,
+        // and NO auto-heal / NO bots in ONLINE 1v1!
+        if (modeRef.current === 'online_1v1') {
+          if (medkitSpawned) {
+            medkitSpawned = false;
+            medkitGroup.visible = false;
+            setMedkitActive(false);
           }
-          const nextCountdown = Math.max(1, Math.ceil(HEAL_INTERVAL_SEC - healTimer));
-          if (nextCountdown !== lastHealCountdown) {
-            lastHealCountdown = nextCountdown;
-            setHealCountdown(nextCountdown);
+        } else if (modeRef.current !== 'hardcore') {
+          if (medkitSpawned) {
+            medkitSpawned = false;
+            medkitGroup.visible = false;
+            setMedkitActive(false);
+          }
+          if (playerHp < maxPlayerHp) {
+            healTimer += dt;
+            if (healTimer >= HEAL_INTERVAL_SEC) {
+              healTimer -= HEAL_INTERVAL_SEC;
+              playerHp = Math.min(maxPlayerHp, playerHp + HEAL_AMOUNT);
+              setHp(Math.round(playerHp));
+              setLastHealGain(HEAL_AMOUNT);
+              healFlashTimer = 1.0;
+              setHealFlash(true);
+            }
+            const nextCountdown = Math.max(1, Math.ceil(HEAL_INTERVAL_SEC - healTimer));
+            if (nextCountdown !== lastHealCountdown) {
+              lastHealCountdown = nextCountdown;
+              setHealCountdown(nextCountdown);
+            }
+          } else {
+            healTimer = 0;
+            if (lastHealCountdown !== HEAL_INTERVAL_SEC) {
+              lastHealCountdown = HEAL_INTERVAL_SEC;
+              setHealCountdown(HEAL_INTERVAL_SEC);
+            }
           }
         } else {
-          healTimer = 0;
-          if (lastHealCountdown !== HEAL_INTERVAL_SEC) {
-            lastHealCountdown = HEAL_INTERVAL_SEC;
-            setHealCountdown(HEAL_INTERVAL_SEC);
+          // HARDCORE MODE: spawn glowing Medkit at random spot on map every 10s
+          medkitTimer += dt;
+          if (medkitTimer >= MEDKIT_SPAWN_INTERVAL_SEC) {
+            medkitTimer -= MEDKIT_SPAWN_INTERVAL_SEC;
+            let mx = 0;
+            let mz = 0;
+            for (let attempt = 0; attempt < 40; attempt++) {
+              const a = Math.random() * Math.PI * 2;
+              const maxR = Math.max(10, arenaRadiusAt(a) - 9);
+              const r = 8 + Math.sqrt(Math.random()) * (maxR - 8);
+              const [cx, cz] = clampToBasin(Math.cos(a) * r, Math.sin(a) * r, 8);
+              if (isClearOfObstacles(cx, cz, 1.8)) {
+                mx = cx;
+                mz = cz;
+                break;
+              }
+            }
+            medkitPos.set(mx, terrainHeightAt(mx, mz) + 0.55, mz);
+            medkitGroup.position.copy(medkitPos);
+            medkitGroup.visible = true;
+            medkitSpawned = true;
+            setMedkitActive(true);
+          }
+          const nextMedCd = Math.max(1, Math.ceil(MEDKIT_SPAWN_INTERVAL_SEC - medkitTimer));
+          if (nextMedCd !== lastMedkitCountdown) {
+            lastMedkitCountdown = nextMedCd;
+            setMedkitCountdown(nextMedCd);
+          }
+          if (medkitSpawned) {
+            medkitGroup.rotation.y += dt * 1.9;
+            medkitGroup.position.y = medkitPos.y + Math.sin(now * 0.004) * 0.16;
+            const dMed = Math.hypot(playerPos.x - medkitPos.x, playerPos.z - medkitPos.z);
+            if (dMed < 2.35 && playerHp < maxPlayerHp) {
+              playerHp = Math.min(maxPlayerHp, playerHp + MEDKIT_HEAL_AMOUNT);
+              setHp(Math.round(playerHp));
+              setLastHealGain(MEDKIT_HEAL_AMOUNT);
+              healFlashTimer = 1.1;
+              setHealFlash(true);
+              medkitSpawned = false;
+              medkitGroup.visible = false;
+              setMedkitActive(false);
+              if (soundRef.current) playLevelUpSound();
+            }
           }
         }
 
-        // Rival-team (Alpha vs Bravo) weapon-holding NPC soldiers following organic rolling canyon hills!
+        // Online 1v1 mode: smooth remote opponent sync + NO bots!
+        if (modeRef.current === 'online_1v1') {
+          onlineStateSendAcc += dt;
+          if (onlineStateSendAcc >= 0.04) {
+            onlineStateSendAcc = 0;
+            wsSend({
+              type: 'state',
+              x: playerPos.x,
+              y: playerPos.y,
+              z: playerPos.z,
+              yaw,
+              pitch,
+              weaponId: currentWeapon,
+              sliding: slideTimer > 0,
+            });
+          }
+
+          const moveDx = onlineOppTargetPos.x - onlineOppCurrentPos.x;
+          const moveDz = onlineOppTargetPos.z - onlineOppCurrentPos.z;
+          const moveDist = Math.hypot(moveDx, moveDz);
+          onlineOppCurrentPos.lerp(onlineOppTargetPos, Math.min(1, dt * 16));
+          const diffYaw = Math.atan2(
+            Math.sin(onlineOppTargetYaw - onlineOppCurrentYaw),
+            Math.cos(onlineOppTargetYaw - onlineOppCurrentYaw)
+          );
+          onlineOppCurrentYaw += diffYaw * Math.min(1, dt * 16);
+
+          oppModel.root.position.copy(onlineOppCurrentPos);
+          oppModel.root.rotation.y = onlineOppCurrentYaw;
+          if (!onlineOppAlive) {
+            onlineOppDeathTilt = THREE.MathUtils.damp(onlineOppDeathTilt, Math.PI / 2, 7, dt);
+            oppModel.root.rotation.x = onlineOppDeathTilt;
+          } else {
+            oppModel.root.rotation.x = 0;
+            if (moveDist > 0.08) {
+              onlineOppWalkPhase += dt * 8.5;
+              const sw = Math.sin(onlineOppWalkPhase) * 0.44;
+              oppModel.leftLeg.rotation.x = sw;
+              oppModel.rightLeg.rotation.x = -sw;
+            } else {
+              oppModel.leftLeg.rotation.x = THREE.MathUtils.damp(oppModel.leftLeg.rotation.x, 0, 12, dt);
+              oppModel.rightLeg.rotation.x = THREE.MathUtils.damp(oppModel.rightLeg.rotation.x, 0, 12, dt);
+            }
+          }
+
+          if (onlineOppHitFlashTimer > 0) {
+            onlineOppHitFlashTimer -= dt;
+            const bMat = oppModel.bodyMesh.material as THREE.MeshStandardMaterial;
+            bMat.emissive.setHex(onlineOppHitFlashTimer > 0 ? 0xffffff : 0x000000);
+            bMat.emissiveIntensity = onlineOppHitFlashTimer > 0 ? 0.55 : 0;
+          }
+          if (onlineOppFlashTimer > 0) {
+            onlineOppFlashTimer -= dt;
+            (oppModel.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0.9;
+          } else {
+            (oppModel.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0;
+          }
+          oppModel.labelGroup.lookAt(camera.position);
+        }
+
+        // Rival-team (Alpha vs Bravo) weapon-holding NPC soldiers (DISABLED in Online 1v1!)
         const isHc = modeRef.current === 'hardcore';
         const sightRange = isHc ? 62 : 52;
-        for (const npc of npcs) {
+        for (const npc of modeRef.current === 'online_1v1' ? [] : npcs) {
           if (!npc.alive) {
             npc.respawnTimer -= dt;
             npc.deathTilt = THREE.MathUtils.damp(npc.deathTilt, Math.PI / 2, 7, dt);
@@ -1887,6 +3027,15 @@ export function ShooterGameView({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      if (ws) {
+        try {
+          ws.send(JSON.stringify({ type: 'leave_room' }));
+          ws.close();
+        } catch {
+          // ignore
+        }
+        ws = null;
+      }
       document.exitPointerLock?.();
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('mousemove', onMouseMove);
@@ -1895,6 +3044,7 @@ export function ShooterGameView({
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       textures.dispose();
@@ -1907,6 +3057,7 @@ export function ShooterGameView({
   }, []);
 
   const handleExit = useCallback(() => {
+    actionsRef.current.leaveOnlineRoom();
     document.exitPointerLock?.();
     onExit();
   }, [onExit]);
@@ -1915,6 +3066,7 @@ export function ShooterGameView({
   const activeAmmo = ammo[activeWeapon];
   const isHardcore = mode === 'hardcore';
   const isGunGame = mode === 'gungame';
+  const isOnline1v1 = mode === 'online_1v1';
   const showSniperScope = gameState === 'PLAYING' && isAds && activeSpec.scopeType === 'sniper';
   const showAcogScope = gameState === 'PLAYING' && isAds && activeSpec.scopeType === 'acog';
   const showHoloScope = gameState === 'PLAYING' && isAds && activeSpec.scopeType === 'holo';
@@ -1929,6 +3081,14 @@ export function ShooterGameView({
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-10 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(14,165,233,0.18)_100%)]"
+        />
+      )}
+
+      {/* Heal green edge pulse flash */}
+      {healFlash && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-20 border-[10px] border-emerald-400/50 bg-emerald-400/10"
         />
       )}
 
@@ -1950,36 +3110,36 @@ export function ShooterGameView({
         </div>
       )}
 
-      {/* Realistic Mil-Dot Sniper Scope Overlay (AWP / Barrett .50) */}
+      {/* Crystal-Clear Transparent Sniper Scope Overlay (100% clear glass center!) */}
       {showSniperScope && (
         <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
-          <div className="relative h-full w-full bg-[radial-gradient(circle_min(34vw,290px)_at_center,transparent_96%,#05070a_97%)]">
+          <div className="relative h-full w-full">
             <div
-              style={{ width: 'min(68vw, 580px)', height: 'min(68vw, 580px)' }}
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-[14px] border-zinc-900 shadow-[inset_0_0_50px_rgba(0,0,0,0.75)]"
+              style={{ width: 'min(70vw, 600px)', height: 'min(70vw, 600px)' }}
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-zinc-900/70 shadow-[0_0_0_1px_rgba(255,255,255,0.22)]"
             />
             <svg
               viewBox="0 0 600 600"
-              className="absolute left-1/2 top-1/2 h-[min(68vw,580px)] w-[min(68vw,580px)] -translate-x-1/2 -translate-y-1/2"
+              className="absolute left-1/2 top-1/2 h-[min(70vw,600px)] w-[min(70vw,600px)] -translate-x-1/2 -translate-y-1/2"
               aria-hidden="true"
             >
-              <line x1="0" y1="300" x2="175" y2="300" stroke="#0b0f14" strokeWidth="4" />
-              <line x1="425" y1="300" x2="600" y2="300" stroke="#0b0f14" strokeWidth="4" />
-              <line x1="300" y1="0" x2="300" y2="175" stroke="#0b0f14" strokeWidth="4" />
-              <line x1="300" y1="425" x2="300" y2="600" stroke="#0b0f14" strokeWidth="4" />
-              <line x1="175" y1="300" x2="425" y2="300" stroke="#0f172a" strokeWidth="1.2" />
-              <line x1="300" y1="175" x2="300" y2="425" stroke="#0f172a" strokeWidth="1.2" />
+              <line x1="0" y1="300" x2="210" y2="300" stroke="rgba(15,23,42,0.85)" strokeWidth="2" />
+              <line x1="390" y1="300" x2="600" y2="300" stroke="rgba(15,23,42,0.85)" strokeWidth="2" />
+              <line x1="300" y1="0" x2="300" y2="210" stroke="rgba(15,23,42,0.85)" strokeWidth="2" />
+              <line x1="300" y1="390" x2="300" y2="600" stroke="rgba(15,23,42,0.85)" strokeWidth="2" />
+              <line x1="210" y1="300" x2="390" y2="300" stroke="rgba(255,255,255,0.82)" strokeWidth="0.9" />
+              <line x1="300" y1="210" x2="300" y2="390" stroke="rgba(255,255,255,0.82)" strokeWidth="0.9" />
               {[-90, -60, -30, 30, 60, 90].map((off) => (
                 <g key={off}>
-                  <circle cx={300 + off} cy={300} r={2.4} fill="#0b0f14" />
-                  <circle cx={300} cy={300 + off} r={2.4} fill="#0b0f14" />
+                  <circle cx={300 + off} cy={300} r={1.8} fill="rgba(255,255,255,0.85)" />
+                  <circle cx={300} cy={300 + off} r={1.8} fill="rgba(255,255,255,0.85)" />
                 </g>
               ))}
-              <circle cx="300" cy="300" r="3.2" fill="#ef4444" />
+              <circle cx="300" cy="300" r="3" fill="#ef4444" />
             </svg>
-            <div className="pointer-events-auto absolute left-1/2 top-[calc(50%+min(26vw,210px))] -translate-x-1/2 flex items-center gap-2 rounded-md border border-emerald-400/40 bg-slate-950/90 px-3 py-1 font-mono text-xs font-bold text-emerald-400">
+            <div className="pointer-events-auto absolute left-1/2 top-[calc(50%+min(28vw,220px))] -translate-x-1/2 flex items-center gap-2 rounded-md border border-emerald-400/50 bg-slate-950/65 px-3 py-1 font-mono text-xs font-bold text-emerald-300">
               <span>{sniperZoomHigh ? '8x' : '4x'}</span>
-              <span className="text-slate-500">|</span>
+              <span className="text-slate-400">|</span>
               <button
                 type="button"
                 onClick={() => actionsRef.current.toggleSniperZoom()}
@@ -1992,33 +3152,33 @@ export function ShooterGameView({
         </div>
       )}
 
-      {/* ACOG 2.5x Optical Scope Overlay */}
+      {/* Crystal-Clear Transparent ACOG 2.5x Scope Overlay */}
       {showAcogScope && (
         <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
-          <div className="relative h-full w-full bg-[radial-gradient(circle_min(26vw,210px)_at_center,transparent_93%,rgba(5,7,10,0.88)_98%)]">
+          <div className="relative h-full w-full">
             <div
               style={{ width: 'min(52vw, 420px)', height: 'min(52vw, 420px)' }}
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-[10px] border-zinc-900"
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-zinc-900/65 shadow-[0_0_0_1px_rgba(255,255,255,0.2)]"
             />
             <svg
               viewBox="0 0 400 400"
               className="absolute left-1/2 top-1/2 h-[min(52vw,420px)] w-[min(52vw,420px)] -translate-x-1/2 -translate-y-1/2"
               aria-hidden="true"
             >
-              <line x1="200" y1="206" x2="200" y2="330" stroke="#0f172a" strokeWidth="2.2" />
-              <line x1="120" y1="200" x2="180" y2="200" stroke="#0f172a" strokeWidth="2" />
-              <line x1="220" y1="200" x2="280" y2="200" stroke="#0f172a" strokeWidth="2" />
-              <polyline points="190,208 200,196 210,208" fill="none" stroke="#ef4444" strokeWidth="2.8" strokeLinejoin="round" />
+              <line x1="200" y1="208" x2="200" y2="330" stroke="rgba(255,255,255,0.82)" strokeWidth="1.2" />
+              <line x1="120" y1="200" x2="180" y2="200" stroke="rgba(255,255,255,0.82)" strokeWidth="1.2" />
+              <line x1="220" y1="200" x2="280" y2="200" stroke="rgba(255,255,255,0.82)" strokeWidth="1.2" />
+              <polyline points="191,208 200,196 209,208" fill="none" stroke="rgba(239,68,68,0.95)" strokeWidth="2.4" strokeLinejoin="round" />
             </svg>
           </div>
         </div>
       )}
 
-      {/* Holographic Red-Dot Reticle */}
+      {/* Crystal-Clear Open Holographic Red-Dot Sight (zero glass blur!) */}
       {showHoloScope && (
         <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center">
-          <div className="relative h-12 w-12 rounded-full border-2 border-rose-500/80 shadow-[0_0_8px_rgba(244,63,94,0.65)]">
-            <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-400" />
+          <div className="relative h-14 w-14 rounded-full border-[1.5px] border-rose-400/80 shadow-[0_0_8px_rgba(244,63,94,0.45)]">
+            <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.9)]" />
           </div>
         </div>
       )}
@@ -2067,32 +3227,57 @@ export function ShooterGameView({
           </button>
           <span
             className={`rounded-lg border px-2.5 py-2 text-[11px] font-bold ${
-              isHardcore
-                ? 'border-rose-500/50 bg-rose-950/90 text-rose-300'
-                : isGunGame
-                  ? 'border-amber-400/50 bg-amber-950/90 text-amber-300'
-                  : 'border-white/15 bg-slate-950/85 text-slate-200'
+              isOnline1v1
+                ? 'border-violet-400/60 bg-violet-950/90 text-violet-200'
+                : isHardcore
+                  ? 'border-rose-500/50 bg-rose-950/90 text-rose-300'
+                  : isGunGame
+                    ? 'border-amber-400/50 bg-amber-950/90 text-amber-300'
+                    : 'border-white/15 bg-slate-950/85 text-slate-200'
             }`}
           >
-            {isHardcore ? (isAr ? 'هارد كور' : 'HARDCORE') : isGunGame ? (isAr ? `سباق ${ggTier}/25` : `GUN GAME ${ggTier}/25`) : isAr ? 'عادي' : 'STANDARD'}
+            {isOnline1v1
+              ? isAr ? `1v1 أونلاين (${onlineRoomCode ?? ''})` : `1v1 ONLINE (${onlineRoomCode ?? ''})`
+              : isHardcore
+                ? isAr ? 'هارد كور' : 'HARDCORE'
+                : isGunGame
+                  ? isAr ? `سباق ${ggTier}/25` : `GUN GAME ${ggTier}/25`
+                  : isAr ? 'عادي' : 'STANDARD'}
           </span>
         </div>
 
         {/* Scoreboard */}
-        <div className="flex items-center gap-5 rounded-lg border border-white/15 bg-slate-950/85 px-5 py-2 text-xs text-slate-200 tabular-nums">
-          <div>
-            <span className="text-slate-400">{isAr ? 'قتلات: ' : 'Kills: '}</span>
-            <span className="font-mono text-base font-bold text-amber-400">{kills}</span>
+        {isOnline1v1 ? (
+          <div className="flex items-center gap-4 rounded-lg border border-violet-400/40 bg-slate-950/90 px-5 py-2 text-xs text-slate-200 tabular-nums">
+            <div>
+              <span className="text-amber-300 font-bold">{nickname || (isAr ? 'أنت' : 'YOU')}: </span>
+              <span className="font-mono text-lg font-black text-amber-400">{onlineMyKills}</span>
+            </div>
+            <span className="text-slate-500 font-bold">—</span>
+            <div>
+              <span className="font-mono text-lg font-black text-violet-300">{onlineOppKills}</span>
+              <span className="text-violet-300 font-bold"> :{onlineOpponentName || (isAr ? 'الخصم' : 'OPP')}</span>
+            </div>
+            <span className="hidden rounded bg-white/10 px-2 py-0.5 text-[10px] font-bold text-slate-300 sm:inline">
+              {isAr ? `الهدف ${onlineTargetKills}` : `FT${onlineTargetKills}`}
+            </span>
           </div>
-          <div>
-            <span className="text-slate-400">{isAr ? 'رأس: ' : 'HS: '}</span>
-            <span className="font-mono text-base font-bold text-white">{headshots}</span>
+        ) : (
+          <div className="flex items-center gap-5 rounded-lg border border-white/15 bg-slate-950/85 px-5 py-2 text-xs text-slate-200 tabular-nums">
+            <div>
+              <span className="text-slate-400">{isAr ? 'قتلات: ' : 'Kills: '}</span>
+              <span className="font-mono text-base font-bold text-amber-400">{kills}</span>
+            </div>
+            <div>
+              <span className="text-slate-400">{isAr ? 'رأس: ' : 'HS: '}</span>
+              <span className="font-mono text-base font-bold text-white">{headshots}</span>
+            </div>
+            <div>
+              <span className="text-slate-400">{isAr ? 'أفضل: ' : 'Best: '}</span>
+              <span className="font-mono text-base font-bold text-emerald-400">{bestKills}</span>
+            </div>
           </div>
-          <div>
-            <span className="text-slate-400">{isAr ? 'أفضل: ' : 'Best: '}</span>
-            <span className="font-mono text-base font-bold text-emerald-400">{bestKills}</span>
-          </div>
-        </div>
+        )}
 
         {/* Compact Killfeed */}
         <div className="hidden w-60 flex-col items-end gap-1.5 sm:flex">
@@ -2148,6 +3333,25 @@ export function ShooterGameView({
                 <span className="rounded bg-white/10 px-1 py-0.5 font-mono text-[10px]">Q</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => actionsRef.current.throwGrenade()}
+                disabled={grenadeCd > 0}
+                className={`relative inline-flex h-11 items-center gap-1.5 overflow-hidden rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                  grenadeCd === 0
+                    ? 'border-orange-400/70 bg-slate-950/90 text-orange-300 hover:bg-orange-500 hover:text-slate-950'
+                    : 'border-white/10 bg-slate-950/75 text-slate-400'
+                }`}
+              >
+                <Flame className="h-4 w-4" aria-hidden="true" />
+                <span>{grenadeCd > 0 ? `${grenadeCd}s` : isAr ? 'قنبلة' : 'FRAG'}</span>
+                <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">G</span>
+                <span
+                  style={{ width: `${Math.round(((GRENADE_COOLDOWN_SEC - grenadeCd) / GRENADE_COOLDOWN_SEC) * 100)}%` }}
+                  className="absolute bottom-0 left-0 h-1 bg-orange-400"
+                />
+              </button>
+
               {!isGunGame && (
                 <button
                   type="button"
@@ -2171,12 +3375,12 @@ export function ShooterGameView({
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span className="inline-flex items-center gap-1.5 text-slate-300">
                   <Shield className={`h-3.5 w-3.5 ${isHardcore ? 'text-rose-400' : 'text-emerald-400'}`} aria-hidden="true" />
-                  {isAr ? (isHardcore ? 'صحة (بلا شفاء)' : 'الصحة') : isHardcore ? 'HP (No Regen)' : 'HP'}
+                  {isAr ? (isHardcore ? 'صحة (ميدكت +10)' : 'الصحة') : isHardcore ? 'HP (Medkit +10)' : 'HP'}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   {healFlash && (
                     <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                      +{HEAL_AMOUNT}
+                      +{lastHealGain}
                     </span>
                   )}
                   <span className="font-mono text-base tabular-nums">{hp}</span>
@@ -2184,7 +3388,7 @@ export function ShooterGameView({
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/15">
                 <div
-                  style={{ width: `${Math.min(100, Math.round((hp / (isHardcore ? 65 : 100)) * 100))}%` }}
+                  style={{ width: `${Math.min(100, Math.round(hp))}%` }}
                   className={`h-full transition-all duration-150 ${
                     hp > 35 ? (isHardcore ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-rose-500'
                   }`}
@@ -2195,6 +3399,21 @@ export function ShooterGameView({
                   {isAr
                     ? `+${HEAL_AMOUNT} خلال ${healCountdown}ث`
                     : `+${HEAL_AMOUNT} in ${healCountdown}s`}
+                </p>
+              )}
+              {isHardcore && (
+                <p
+                  className={`mt-1.5 text-[10px] font-semibold ${
+                    medkitActive ? 'text-emerald-300 animate-pulse' : 'text-amber-300/85'
+                  }`}
+                >
+                  {medkitActive
+                    ? isAr
+                      ? '✚ ميدكت (+10) موجود الآن بالخريطة!'
+                      : '✚ Medkit (+10) active on map!'
+                    : isAr
+                      ? `ميدكت (+10) خلال ${medkitCountdown}ث`
+                      : `Medkit (+10) in ${medkitCountdown}s`}
                 </p>
               )}
             </div>
@@ -2307,25 +3526,57 @@ export function ShooterGameView({
       )}
 
       {/* Subtle Pointer Unlock Hint */}
-      {gameState === 'PLAYING' && !pointerLocked && !armoryOpen && (
+      {gameState === 'PLAYING' && !pointerLocked && !armoryOpen && !onlineDead && (
         <div className="pointer-events-none fixed left-1/2 top-20 z-20 -translate-x-1/2 rounded-lg border border-white/15 bg-slate-950/85 px-3.5 py-1.5 text-xs font-medium text-white">
           {isAr ? 'اضغط داخل الساحة لقفل الماوس والتصويب' : 'Click the arena to lock mouse aim'}
         </div>
       )}
 
+      {/* Brief Respawn Banner during Online 1v1 */}
+      {gameState === 'PLAYING' && isOnline1v1 && onlineDead && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center bg-rose-950/45">
+          <div className="rounded-2xl border border-rose-400/50 bg-slate-950/90 px-8 py-5 text-center text-white shadow-2xl">
+            <p className="font-display text-2xl font-black text-rose-400">
+              {isAr ? 'تم إقصاؤك!' : 'Eliminated!'}
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              {isAr ? 'إعادة الظهور خلال لحظات...' : 'Respawning momentarily...'}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Mode Selection Start Menu */}
       {gameState === 'MENU' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/68 p-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-white/15 bg-slate-900/95 p-7 text-center text-white shadow-2xl">
+        <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-slate-950/68 p-4">
+          <div className="w-full max-w-3xl rounded-2xl border border-white/15 bg-slate-900/95 p-6 text-center text-white shadow-2xl sm:p-7">
             <p className="text-xs font-semibold text-amber-400">
-              {isAr ? 'تضاريس جبلية بطلعات ونزلات · 25 سلاح · 10 جنود بأسلحة حقيقية' : 'Rolling Hills Terrain · 25 Weapons · 10 Armed Tactical Soldiers'}
+              {isAr ? 'تضاريس جبلية · 25 سلاح · أونلاين 1v1 بالكود بدون تسجيل دخول' : 'Rolling Hills · 25 Weapons · No-Login Online 1v1 via Room Code'}
             </p>
             <h1 className="font-display mt-2 text-3xl font-bold">
               {isAr ? 'لعبة شوتر' : 'Shooter Game'}
             </h1>
 
-            {/* 3 Game Modes */}
-            <div className="mt-5 grid grid-cols-1 gap-3 text-start sm:grid-cols-3">
+            {/* 4 Game Modes */}
+            <div className="mt-5 grid grid-cols-2 gap-3 text-start sm:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => setMode('online_1v1')}
+                className={`rounded-xl border p-3.5 transition-colors cursor-pointer ${
+                  mode === 'online_1v1'
+                    ? 'border-violet-400 bg-violet-500/20 text-white'
+                    : 'border-white/10 bg-slate-950/60 text-slate-300 hover:border-violet-400/50'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-sm font-bold text-violet-300">
+                  <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{isAr ? 'أونلاين 1v1' : 'Online 1v1'}</span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                  {isAr ? 'ضد صديقك بالكود مباشرة، بدون تسجيل أو بوتات!' : '1v1 by room code — no login, zero bots!'}
+                </p>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setMode('standard')}
@@ -2336,11 +3587,11 @@ export function ShooterGameView({
                 }`}
               >
                 <div className="flex items-center gap-2 text-sm font-bold text-amber-400">
-                  <Swords className="h-4 w-4" aria-hidden="true" />
+                  <Swords className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{isAr ? 'طور عادي' : 'Standard'}</span>
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
-                  {isAr ? '25 سلاح متاحة، صحة 100 (+20 كل 8ث)، ومؤشر تصويب كامل.' : 'All 25 weapons unlocked, 100 HP (+20 every 8s), full HUD.'}
+                  {isAr ? '25 سلاح، صحة 100 (+20 كل 8ث)، ومؤشر تصويب.' : 'All 25 guns, 100 HP (+20/8s), full HUD.'}
                 </p>
               </button>
 
@@ -2354,11 +3605,11 @@ export function ShooterGameView({
                 }`}
               >
                 <div className="flex items-center gap-2 text-sm font-bold text-rose-400">
-                  <Skull className="h-4 w-4" aria-hidden="true" />
+                  <Skull className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{isAr ? 'هارد كور' : 'Hardcore'}</span>
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
-                  {isAr ? 'ضرر مضاعف 1.75x، صحة 65 بلا شفاء، وبلا مؤشر وسط.' : '1.75x lethal damage, 65 HP no regen, no hipfire crosshair.'}
+                  {isAr ? 'ضرر 1.75x، صحة 100 + ميدكت (+10) كل 10ث.' : '1.75x dmg, 100 HP + random +10 Medkit.'}
                 </p>
               </button>
 
@@ -2372,32 +3623,51 @@ export function ShooterGameView({
                 }`}
               >
                 <div className="flex items-center gap-2 text-sm font-bold text-emerald-400">
-                  <Trophy className="h-4 w-4" aria-hidden="true" />
+                  <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{isAr ? 'سباق الأسلحة' : 'Gun Game'}</span>
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
-                  {isAr ? 'كل قتلة ترقّيك لسلاح أقوى حتى #25 باريت .50!' : 'Every kill upgrades to the next gun up to #25 Barrett .50!'}
+                  {isAr ? 'كل قتلة ترقّيك لسلاح أقوى حتى #25 باريت!' : 'Upgrade on every kill up to #25 Barrett!'}
                 </p>
               </button>
             </div>
 
+            {mode === 'online_1v1' && (
+              <ShooterOnlinePanel
+                lang={lang}
+                nickname={nickname}
+                onChangeNickname={handleChangeNickname}
+                lobbyStatus={onlineLobbyStatus}
+                roomCode={onlineRoomCode}
+                isHost={onlineIsHost}
+                opponentName={onlineOpponentName}
+                errorMsg={onlineError}
+                onCreateRoom={() => actionsRef.current.createOnlineRoom()}
+                onJoinRoom={(code) => actionsRef.current.joinOnlineRoom(code)}
+                onStartMatch={() => actionsRef.current.startOnlineMatch()}
+                onLeaveRoom={() => actionsRef.current.leaveOnlineRoom()}
+              />
+            )}
+
             <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-slate-950/60 p-3 text-xs text-slate-300 sm:grid-cols-3">
-              <div><span className="font-mono font-bold text-amber-400">WASD</span> — {isAr ? 'حركة' : 'Move'}</div>
+              <div><span className="font-mono font-bold text-amber-400">WASD / ↑↓←→</span> — {isAr ? 'حركة' : 'Move'}</div>
+              <div><span className="font-mono font-bold text-orange-400">G</span> — {isAr ? 'قنبلة (50 ضرر / 10ث)' : 'Frag (50 DMG / 10s)'}</div>
               <div><span className="font-mono font-bold text-sky-400">Ctrl</span> — {isAr ? 'زحلقة' : 'Slide'}</div>
-              <div><span className="font-mono font-bold text-amber-400">B</span> — {isAr ? '25 سلاح' : 'Armory'}</div>
-              <div><span className="font-mono font-bold text-amber-400">RMB / Q</span> — {isAr ? 'سكوب' : 'Scope'}</div>
-              <div><span className="font-mono font-bold text-amber-400">F</span> — {isAr ? 'زوم 4x/8x' : '4x/8x Zoom'}</div>
+              <div><span className="font-mono font-bold text-amber-400">RMB / Q</span> — {isAr ? 'سكوب شفاف' : 'Clear Scope'}</div>
+              <div><span className="font-mono font-bold text-amber-400">B / F</span> — {isAr ? '25 سلاح / زوم' : 'Armory / Zoom'}</div>
               <div><span className="font-mono font-bold text-amber-400">1–6 / E / R</span> — {isAr ? 'تبديل / تعبئة' : 'Swap / Reload'}</div>
             </div>
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => actionsRef.current.startPlay(mode)}
-                className="min-h-[48px] rounded-xl bg-amber-500 px-8 py-3 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer"
-              >
-                {isAr ? 'ابدأ القتال الآن' : 'Deploy Now'}
-              </button>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              {mode !== 'online_1v1' && (
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.startPlay(mode)}
+                  className="min-h-[48px] rounded-xl bg-amber-500 px-8 py-3 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer"
+                >
+                  {isAr ? 'ابدأ القتال الآن' : 'Deploy Now'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExit}
@@ -2446,26 +3716,50 @@ export function ShooterGameView({
         </div>
       )}
 
-      {/* Gun Game Victory Overlay */}
+      {/* Gun Game / Online 1v1 Victory Overlay */}
       {gameState === 'VICTORY' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-emerald-950/78 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-emerald-400/40 bg-slate-900/95 p-7 text-center text-white shadow-2xl">
+        <div
+          className={`fixed inset-0 z-40 flex items-center justify-center p-4 ${
+            isOnline1v1 && onlineWinner === 'opp' ? 'bg-rose-950/78' : 'bg-emerald-950/78'
+          }`}
+        >
+          <div
+            className={`w-full max-w-md rounded-2xl border bg-slate-900/95 p-7 text-center text-white shadow-2xl ${
+              isOnline1v1 && onlineWinner === 'opp' ? 'border-rose-400/40' : 'border-emerald-400/40'
+            }`}
+          >
             <Trophy className="mx-auto h-12 w-12 text-amber-400" aria-hidden="true" />
-            <h2 className="font-display mt-3 text-3xl font-bold text-emerald-400">
-              {isAr ? 'فزت بسباق الأسلحة!' : 'Gun Game Victory!'}
+            <h2
+              className={`font-display mt-3 text-3xl font-bold ${
+                isOnline1v1 && onlineWinner === 'opp' ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
+              {isOnline1v1
+                ? onlineWinner === 'me'
+                  ? isAr ? 'فزت بالتحدي 1v1!' : 'You Won the 1v1!'
+                  : isAr ? 'فاز صديقك بالتحدي!' : 'Opponent Won!'
+                : isAr ? 'فزت بسباق الأسلحة!' : 'Gun Game Victory!'}
             </h2>
             <p className="mt-2 font-mono text-sm text-slate-300 tabular-nums">
-              {isAr
-                ? `الوقت: ${victorySec} ث · الأفضل: ${bestGgSec} ث · إصابات الرأس: ${headshots}`
-                : `Time: ${victorySec}s · Best: ${bestGgSec}s · Headshots: ${headshots}`}
+              {isOnline1v1
+                ? `${nickname || (isAr ? 'أنت' : 'YOU')} ${onlineMyKills} — ${onlineOppKills} ${onlineOpponentName || (isAr ? 'الخصم' : 'OPP')}`
+                : isAr
+                  ? `الوقت: ${victorySec} ث · الأفضل: ${bestGgSec} ث · إصابات الرأس: ${headshots}`
+                  : `Time: ${victorySec}s · Best: ${bestGgSec}s · Headshots: ${headshots}`}
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => actionsRef.current.startPlay('gungame')}
+                onClick={() =>
+                  isOnline1v1
+                    ? actionsRef.current.rematchOnline()
+                    : actionsRef.current.startPlay('gungame')
+                }
                 className="min-h-[46px] rounded-xl bg-amber-500 px-7 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
               >
-                {isAr ? 'العب مرة أخرى' : 'Play Again'}
+                {isOnline1v1
+                  ? isAr ? 'جولة جديدة بنفس الكود' : 'Rematch Same Code'
+                  : isAr ? 'العب مرة أخرى' : 'Play Again'}
               </button>
               <button
                 type="button"

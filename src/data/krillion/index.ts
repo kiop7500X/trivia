@@ -1,5 +1,7 @@
 import { KRILLION_EXTRA_PART_1 } from './extraPrompts1';
 import { KRILLION_EXTRA_PART_2 } from './extraPrompts2';
+import { KRILLION_MORE_PART_1 } from './morePrompts1';
+import { KRILLION_MORE_PART_2 } from './morePrompts2';
 import { KRILLION_PACKS_PART_1 } from './packsPart1';
 import { KRILLION_PACKS_PART_2 } from './packsPart2';
 import type { KrillionAnswer, KrillionGamePack, KrillionPrompt, KrillionRarity } from './types';
@@ -212,14 +214,21 @@ function enhancePrompt(prompt: KrillionPrompt): KrillionPrompt {
 
 function buildMergedPacks(): KrillionGamePack[] {
   const extraMap = new Map<string, KrillionPrompt[]>();
-  for (const pack of [...KRILLION_EXTRA_PART_1, ...KRILLION_EXTRA_PART_2]) {
-    extraMap.set(pack.gameId, pack.prompts);
-  }
+  const appendPrompts = (packs: KrillionGamePack[]) => {
+    for (const pack of packs) {
+      const existing = extraMap.get(pack.gameId) ?? [];
+      extraMap.set(pack.gameId, [...existing, ...pack.prompts]);
+    }
+  };
+
+  appendPrompts(KRILLION_EXTRA_PART_1);
+  appendPrompts(KRILLION_EXTRA_PART_2);
+  appendPrompts(KRILLION_MORE_PART_1);
+  appendPrompts(KRILLION_MORE_PART_2);
 
   return [...KRILLION_PACKS_PART_1, ...KRILLION_PACKS_PART_2].map((pack) => {
-    const combined = [...pack.prompts, ...(extraMap.get(pack.gameId) ?? [])]
-      .slice(0, KRILLION_QUESTIONS_PER_RUN)
-      .map(enhancePrompt);
+    // Keep the FULL expanded bank (15 prompts per game = 300 total) for daily rotation & fresh replays
+    const combined = [...pack.prompts, ...(extraMap.get(pack.gameId) ?? [])].map(enhancePrompt);
     return {
       gameId: pack.gameId,
       prompts: combined,
@@ -234,6 +243,55 @@ export const KRILLION_BY_GAME: Record<string, KrillionGamePack> = Object.fromEnt
 );
 
 export const KRILLION_GAME_IDS: string[] = KRILLION_PACKS.map((p) => p.gameId);
+
+export const KRILLION_TOTAL_PROMPTS: number = KRILLION_PACKS.reduce(
+  (sum, pack) => sum + pack.prompts.length,
+  0
+);
+
+/** Local YYYY-MM-DD key so every day automatically serves a different 7-question lineup */
+export function getKrillionDayKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Remaining hours & minutes until midnight when the daily Krillion questions rotate */
+export function getTimeUntilNextKrillionRotation(now: Date = new Date()): {
+  hours: number;
+  minutes: number;
+} {
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+  const diffMs = Math.max(0, nextMidnight.getTime() - now.getTime());
+  const totalMinutes = Math.floor(diffMs / 60000);
+  return {
+    hours: Math.floor(totalMinutes / 60),
+    minutes: totalMinutes % 60,
+  };
+}
+
+/** Seeded deterministic shuffle (Mulberry32) used for automatic daily question rotation */
+function seededShuffle<T>(list: T[], seedStr: string): T[] {
+  const arr = [...list];
+  let seed = 0x811c9dc5;
+  for (let i = 0; i < seedStr.length; i++) {
+    seed ^= seedStr.charCodeAt(i);
+    seed = Math.imul(seed, 0x01000193);
+  }
+  const nextRand = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 /** Smart bilingual normalization (handles Arabic alef/ta-marbuta/ya/diacritics/ال & English punctuation) */
 export function normalizeKrillionInput(raw: string): string {
@@ -333,12 +391,21 @@ export function getRarerSuggestions(
   return candidates.slice(0, count);
 }
 
-/** Shuffles prompts from one game (always returns exact 7 prompts) or a mixed 7-prompt run across all 20 games */
-export function buildKrillionRun(gameId: string | 'mix'): Array<{
+export type KrillionRunMode = 'daily' | 'random';
+
+/**
+ * Selects exact 7 prompts from one game or a mixed 7-prompt run across all 20 games.
+ * - 'daily': deterministically rotated using today's date (YYYY-MM-DD), changing automatically every day!
+ * - 'random': fresh random 7 drawn from the entire expanded bank (15 per game / 300 total).
+ */
+export function buildKrillionRun(
+  gameId: string | 'mix',
+  mode: KrillionRunMode = 'daily'
+): Array<{
   gameId: string;
   prompt: KrillionPrompt;
 }> {
-  const shuffle = <T,>(list: T[]): T[] => {
+  const randomShuffle = <T,>(list: T[]): T[] => {
     const arr = [...list];
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -347,16 +414,20 @@ export function buildKrillionRun(gameId: string | 'mix'): Array<{
     return arr;
   };
 
+  const dayKey = getKrillionDayKey();
+  const pickOrder = <T,>(list: T[], seedSuffix: string): T[] =>
+    mode === 'daily' ? seededShuffle(list, `${dayKey}:${seedSuffix}`) : randomShuffle(list);
+
   if (gameId === 'mix') {
     const pool = KRILLION_PACKS.flatMap((pack) =>
       pack.prompts.map((prompt) => ({ gameId: pack.gameId, prompt }))
     );
-    return shuffle(pool).slice(0, KRILLION_QUESTIONS_PER_RUN);
+    return pickOrder(pool, 'mix').slice(0, KRILLION_QUESTIONS_PER_RUN);
   }
 
   const pack = KRILLION_BY_GAME[gameId];
   if (!pack) return [];
-  return shuffle(pack.prompts)
+  return pickOrder(pack.prompts, pack.gameId)
     .slice(0, KRILLION_QUESTIONS_PER_RUN)
     .map((prompt) => ({ gameId: pack.gameId, prompt }));
 }

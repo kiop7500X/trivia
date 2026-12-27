@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Calendar,
   CheckCircle2,
   Compass,
   Gem,
@@ -20,21 +21,24 @@ import {
 import { GAMES } from '../data/games';
 import {
   buildKrillionRun,
-  EARTH_LAYERS,
+  getKrillionDayKey,
   getLayerForDepth,
-  getNextLayerForDepth,
   getRarerSuggestions,
+  getTimeUntilNextKrillionRotation,
   KRILLION_BY_GAME,
   KRILLION_QUESTIONS_PER_RUN,
+  KRILLION_TOTAL_PROMPTS,
   matchKrillionAnswer,
   RARITY_META,
   type KrillionAnswer,
   type KrillionPrompt,
   type KrillionRarity,
+  type KrillionRunMode,
 } from '../data/krillion';
 import type { Language } from '../types';
 import { GameCover } from './GameCover';
 import { KrillionCharacterDrill } from './KrillionCharacterDrill';
+import { KrillionDrillStage } from './KrillionDrillStage';
 
 interface KrillionGameViewProps {
   lang: Language;
@@ -60,11 +64,10 @@ interface RoundResult {
   timedOut: boolean;
 }
 
-const MAX_SHAFT_DEPTH = 4800;
 const MAX_ATTEMPTS = 2;
 const QUESTION_TIME_SECONDS = 20;
 const AUTO_NEXT_TIMEOUT_MS = 2400;
-const AUTO_NEXT_ANSWER_MS = 3800;
+const AUTO_NEXT_ANSWER_MS = 4400;
 
 const RARITY_ORDER: KrillionRarity[] = ['legendary', 'epic', 'rare', 'uncommon', 'common'];
 
@@ -140,8 +143,9 @@ export function KrillionGameView({
   const ForwardArrow = isAr ? ArrowLeft : ArrowRight;
 
   const [selectedId, setSelectedId] = useState<string | 'mix' | null>(initialGameId);
+  const [runMode, setRunMode] = useState<KrillionRunMode>('daily');
   const [runItems, setRunItems] = useState<RunItem[]>(() =>
-    initialGameId ? buildKrillionRun(initialGameId) : []
+    initialGameId ? buildKrillionRun(initialGameId, 'daily') : []
   );
   const [roundIdx, setRoundIdx] = useState(0);
   const [attemptsLeft, setAttemptsLeft] = useState(MAX_ATTEMPTS);
@@ -157,6 +161,10 @@ export function KrillionGameView({
   const [autoProgress, setAutoProgress] = useState(0);
   const [isFinished, setIsFinished] = useState(false);
   const [isNewBest, setIsNewBest] = useState(false);
+  const [rotationCountdown, setRotationCountdown] = useState(() =>
+    getTimeUntilNextKrillionRotation()
+  );
+  const todayKey = useMemo(() => getKrillionDayKey(), []);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const drillTimerRef = useRef<number | null>(null);
@@ -185,10 +193,18 @@ export function KrillionGameView({
     }
   }, [selectedId, roundIdx, currentResult, isFinished]);
 
-  const startRun = useCallback((targetId: string | 'mix') => {
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setRotationCountdown(getTimeUntilNextKrillionRotation());
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const startRun = useCallback((targetId: string | 'mix', mode: KrillionRunMode = runMode) => {
     if (autoNextRef.current) window.clearTimeout(autoNextRef.current);
     if (drillTimerRef.current) window.clearTimeout(drillTimerRef.current);
-    const items = buildKrillionRun(targetId);
+    const items = buildKrillionRun(targetId, mode);
+    setRunMode(mode);
     setSelectedId(targetId);
     setRunItems(items);
     setRoundIdx(0);
@@ -206,7 +222,7 @@ export function KrillionGameView({
     setIsFinished(false);
     setIsNewBest(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [runMode]);
 
   const triggerDrillEffect = useCallback((earned: number, rarity: KrillionRarity | null) => {
     setTotalDepth((prev) => prev + earned);
@@ -370,8 +386,6 @@ export function KrillionGameView({
   }, [currentResult, handleNext, isFinished]);
 
   const currentLayer = getLayerForDepth(totalDepth);
-  const nextLayer = getNextLayerForDepth(totalDepth);
-  const drillPercent = Math.min(96, Math.max(2, (totalDepth / MAX_SHAFT_DEPTH) * 100));
 
   const rarityCounts = useMemo(() => {
     const counts: Record<KrillionRarity, number> = {
@@ -420,19 +434,31 @@ export function KrillionGameView({
         <section className="overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-br from-stone-900 via-amber-950 to-slate-950 p-6 text-white shadow-sm sm:p-8">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-2 rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300 ring-1 ring-amber-400/30">
-                <Pickaxe className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {isAr ? 'كريليون (الحفّار) · 7 أسئلة لكل لعبة' : 'Krillion Miner · 7 Prompts Per Game'}
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-2 rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300 ring-1 ring-amber-400/30">
+                  <Pickaxe className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isAr
+                      ? `كريليون · ${KRILLION_TOTAL_PROMPTS} سؤال (${KRILLION_QUESTIONS_PER_RUN} بكل جولة)`
+                      : `Krillion · ${KRILLION_TOTAL_PROMPTS} Prompts (${KRILLION_QUESTIONS_PER_RUN}/run)`}
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
+                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isAr
+                      ? `تتجدد يومياً · بعد ${rotationCountdown.hours}س ${rotationCountdown.minutes}د`
+                      : `Rotates daily · ${rotationCountdown.hours}h ${rotationCountdown.minutes}m`}
+                  </span>
+                </div>
               </div>
               <h1 className="font-display mt-3 text-3xl font-bold sm:text-4xl">
                 {isAr ? 'كل ما كانت إجابتك أندر… حفرت أعمق!' : 'The Rarer Your Answer, The Deeper You Dig!'}
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-amber-100/80 sm:text-base">
                 {isAr
-                  ? 'أجب على أسئلة مفتوحة مثل "أعطني اسم دب في عالم الثلج" — كل إجابة لها نسبة لاعبين يفكرون فيها. كل ما قلت النسبة (أندر)، زادت نقاطك وحفارتك نزلت لطبقات أعمق تحت الأرض!'
-                  : 'Answer open-ended trivia prompts like "Name a bear in Snow Valley." Each answer shows the % of players who think of it — lower % means rarer, higher points, and deeper digging!'}
+                  ? `أسئلة اليوم (${todayKey}) تتبدل تلقائياً كل يوم من بنك ضخم يضم ${KRILLION_TOTAL_PROMPTS} سؤال عبر ${GAMES.length} لعبة — كل إجابة لها نسبة لاعبين، وكل ما قلت النسبة زادت نقاطك وحفارتك نزلت أعمق!`
+                  : `Today's lineup (${todayKey}) rotates automatically every day from a ${KRILLION_TOTAL_PROMPTS}-prompt bank across ${GAMES.length} games — rarer answers earn bigger points and drill deeper!`}
               </p>
 
               <div className="mt-5 flex flex-wrap gap-2 text-xs">
@@ -451,13 +477,46 @@ export function KrillionGameView({
             </div>
 
             <div className="flex shrink-0 flex-col gap-3 sm:flex-row lg:flex-col">
+              {/* Mode Toggle: Daily Auto-Rotated vs Fresh Random */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/10 p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setRunMode('daily')}
+                  className={`rounded-lg px-3 py-2 transition-colors cursor-pointer ${
+                    runMode === 'daily'
+                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                      : 'text-amber-100/80 hover:text-white'
+                  }`}
+                >
+                  {isAr ? 'أسئلة اليوم' : 'Daily Set'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRunMode('random')}
+                  className={`rounded-lg px-3 py-2 transition-colors cursor-pointer ${
+                    runMode === 'random'
+                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                      : 'text-amber-100/80 hover:text-white'
+                  }`}
+                >
+                  {isAr ? 'عشوائي جديد' : 'Fresh Random'}
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => startRun('mix')}
+                onClick={() => startRun('mix', runMode)}
                 className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
                 <Shuffle className="h-4 w-4" aria-hidden="true" />
-                <span>{isAr ? 'تحدي عشوائي (7 أسئلة)' : 'Random Mix (7 Prompts)'}</span>
+                <span>
+                  {runMode === 'daily'
+                    ? isAr
+                      ? 'كوكتيل اليوم (7 أسئلة)'
+                      : "Today's Mix (7 Prompts)"
+                    : isAr
+                      ? 'تحدي عشوائي (7 أسئلة)'
+                      : 'Random Mix (7 Prompts)'}
+                </span>
               </button>
               <div className="flex items-center justify-between gap-4 rounded-xl bg-white/8 px-4 py-2.5 text-xs text-amber-100/90">
                 <span>{isAr ? 'أفضل عمق بالعشوائي:' : 'Best Mix Depth:'}</span>
@@ -484,8 +543,8 @@ export function KrillionGameView({
               </h2>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
                 {isAr
-                  ? `جميع الألعاب الـ ${GAMES.length} متوفرة الآن — كل مستوى فيه ${KRILLION_QUESTIONS_PER_RUN} أسئلة فقط`
-                  : `All ${GAMES.length} games included — exactly ${KRILLION_QUESTIONS_PER_RUN} prompts per run`}
+                  ? `جميع الألعاب الـ ${GAMES.length} تحتوي الآن على بنك موسّع (${KRILLION_TOTAL_PROMPTS} سؤالاً) — تُختار ${KRILLION_QUESTIONS_PER_RUN} أسئلة متجددة تلقائياً كل يوم`
+                  : `All ${GAMES.length} games now include an expanded ${KRILLION_TOTAL_PROMPTS}-prompt bank — ${KRILLION_QUESTIONS_PER_RUN} fresh prompts rotate daily`}
               </p>
             </div>
           </div>
@@ -508,10 +567,12 @@ export function KrillionGameView({
                 >
                   <GameCover game={game} className="aspect-[16/10] w-full">
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                    <div className={`absolute bottom-2.5 ${isAr ? 'right-3' : 'left-3'} inline-flex items-center gap-1.5 rounded-md bg-stone-950/75 px-2.5 py-1 text-[11px] font-bold text-amber-300 backdrop-blur-sm`}>
+                    <div className={`absolute bottom-2.5 ${isAr ? 'right-3' : 'left-3'} inline-flex items-center gap-1.5 rounded-md bg-stone-950/80 px-2.5 py-1 text-[11px] font-bold text-amber-300 backdrop-blur-sm`}>
                       <Pickaxe className="h-3 w-3" aria-hidden="true" />
                       <span className="tabular-nums">
-                        {isAr ? `${promptCount} أسئلة` : `${promptCount} Qs`}
+                        {isAr
+                          ? `${promptCount} سؤال · ${KRILLION_QUESTIONS_PER_RUN}/يوم`
+                          : `${promptCount} Qs · ${KRILLION_QUESTIONS_PER_RUN}/day`}
                       </span>
                     </div>
                   </GameCover>
@@ -694,11 +755,19 @@ export function KrillionGameView({
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => startRun(selectedId)}
+                onClick={() => startRun(selectedId, 'random')}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
               >
+                <Shuffle className="h-4 w-4" aria-hidden="true" />
+                <span>{isAr ? '7 أسئلة عشوائية جديدة' : '7 Fresh Random Qs'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => startRun(selectedId, 'daily')}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-5 py-2.5 text-sm font-bold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer"
+              >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                <span>{isAr ? 'العب مرة أخرى' : 'Play Again'}</span>
+                <span>{isAr ? 'إعادة تشكيلة اليوم' : "Replay Today's Set"}</span>
               </button>
               <button
                 type="button"
@@ -789,10 +858,18 @@ export function KrillionGameView({
               : `Question ${roundIdx + 1} of ${runItems.length}`}
           </span>
           <span className="font-medium text-slate-500 dark:text-slate-400">
+            {runMode === 'daily'
+              ? isAr
+                ? `تشكيلة اليوم (${todayKey})`
+                : `Daily (${todayKey})`
+              : isAr
+                ? 'جولة عشوائية'
+                : 'Random Run'}{' '}
+            ·{' '}
             {selectedId === 'mix'
               ? isAr
-                ? 'وضع عشوائي'
-                : 'Random Mix'
+                ? 'كوكتيل'
+                : 'Mix'
               : isAr
                 ? selectedGameObj?.titleAr
                 : selectedGameObj?.titleEn}
@@ -835,10 +912,21 @@ export function KrillionGameView({
         )}
       </div>
 
-      {/* Main Layout: Drilling Question Card + Animated Underground Shaft */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left/Right Main Prompt Card */}
-        <div className="lg:col-span-8">
+      {/* Main Vertical Stack: BIG Live Drilling Scene on TOP → Question & Answer Card BELOW */}
+      <div className="space-y-5">
+        {/* TOP: Full-width Scrolling Layered Underground Drilling Animation */}
+        <KrillionDrillStage
+          gameId={activeItem?.gameId ?? (selectedId !== 'mix' ? selectedId : 'geometry-dash')}
+          targetDepth={totalDepth}
+          lastEarned={lastEarned}
+          lastRarity={lastRarity}
+          isTimedOut={Boolean(currentResult?.timedOut)}
+          isWrongFinal={Boolean(currentResult && !currentResult.matched && !currentResult.timedOut)}
+          lang={lang}
+        />
+
+        {/* BOTTOM: Question & Answer Card */}
+        <div>
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/8 dark:bg-[#151921]">
             {/* Game Strip with Live Mascot */}
             {activeGame && (
@@ -853,8 +941,8 @@ export function KrillionGameView({
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {isAr
-                        ? 'كل ما قلت نسبة اللي يفكرون بإجابتك = حفرت شخصيتك أعمق!'
-                        : 'Rarer answer = your character drills deeper!'}
+                        ? 'كل ما قلت نسبة اللي يفكرون بإجابتك = اخترقت طبقات أكثر!'
+                        : 'Rarer answer = break through deeper underground layers!'}
                     </p>
                   </div>
                 </div>
@@ -901,7 +989,7 @@ export function KrillionGameView({
                           placeholder={
                             isAr ? 'اكتب إجابتك هنا (مثلاً: اسم نادر قليل يعرفونه)...' : 'Type your rarest valid answer here...'
                           }
-                          className="w-full rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-4 text-base font-medium text-slate-900 outline-none transition-colors focus:border-amber-500 focus:bg-white dark:border-white/12 dark:bg-[#0E1218] dark:text-slate-50 dark:focus:border-amber-400"
+                          className="w-full rounded-xl border-2 border-neutral-400 bg-white px-4 py-4 text-lg font-bold text-black caret-black placeholder:font-medium placeholder:text-neutral-500 outline-none transition-colors focus:border-amber-500 focus:ring-2 focus:ring-amber-500/30 dark:border-neutral-400 dark:bg-black dark:text-white dark:caret-white dark:placeholder:text-neutral-400 dark:focus:border-amber-400 dark:focus:ring-amber-400/30"
                           autoComplete="off"
                         />
                         {feedback && (
@@ -1164,88 +1252,6 @@ export function KrillionGameView({
             </div>
           </div>
         </div>
-
-        {/* Animated Underground Shaft Sidebar */}
-        <aside className="lg:col-span-4">
-          <div
-            className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all dark:border-white/10 dark:bg-[#151921] ${
-              isDrilling
-                ? 'ring-2 ring-amber-400'
-                : currentResult?.timedOut
-                  ? 'ring-2 ring-rose-500 animate-pulse'
-                  : ''
-            }`}
-          >
-            <div className="border-b border-slate-100 px-4 py-3 dark:border-white/6">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                  {isAr ? 'بئر الحفر (العمق الحالي)' : 'Drill Shaft'}
-                </span>
-                <span
-                  className="rounded-md px-2 py-0.5 text-[11px] font-bold text-white"
-                  style={{ backgroundColor: currentLayer.accentHex === '#fde047' ? '#d97706' : currentLayer.accentHex }}
-                >
-                  {isAr ? currentLayer.labelAr : currentLayer.labelEn}
-                </span>
-              </div>
-              <p className="font-mono mt-1 text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400" dir="ltr">
-                {totalDepth}
-                <span className="ms-1 text-sm font-semibold text-slate-500 dark:text-slate-400">
-                  {isAr ? 'م / نقطة' : 'm / pts'}
-                </span>
-              </p>
-              {nextLayer && (
-                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  {isAr
-                    ? `متبقي ${nextLayer.minDepth - totalDepth}م للوصول إلى ${nextLayer.labelAr}`
-                    : `${nextLayer.minDepth - totalDepth}m until ${nextLayer.labelEn}`}
-                </p>
-              )}
-            </div>
-
-            {/* Vertical Earth Layers Visualization */}
-            <div className="relative h-[320px] w-full overflow-hidden bg-gradient-to-b from-emerald-800 via-stone-800 via-slate-900 to-orange-900 lg:h-[400px]">
-              {/* Layer bands */}
-              <div className="absolute inset-0 flex flex-col">
-                {EARTH_LAYERS.map((layer) => (
-                  <div
-                    key={layer.id}
-                    className={`flex flex-1 items-center justify-between border-b border-white/10 bg-gradient-to-r ${layer.gradientClass} px-3.5 text-[10px] font-semibold text-white/75`}
-                  >
-                    <span className="truncate">{isAr ? layer.labelAr : layer.labelEn}</span>
-                    <span className="font-mono tabular-nums opacity-80" dir="ltr">
-                      {layer.minDepth}m
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Center tunnel groove */}
-              <div className="pointer-events-none absolute inset-y-0 left-1/2 w-10 -translate-x-1/2 bg-black/45 shadow-inner" />
-
-              {/* Drilled trail */}
-              <div
-                className="pointer-events-none absolute top-0 left-1/2 w-6 -translate-x-1/2 bg-gradient-to-b from-amber-300/40 via-amber-500/60 to-amber-400 transition-all duration-700"
-                style={{ height: `${drillPercent}%` }}
-              />
-
-              {/* Animated Game Character Holding a Drill */}
-              <div
-                className="pointer-events-none absolute left-1/2 -translate-x-1/2 -translate-y-1/2 transition-all duration-700 ease-out"
-                style={{ top: `${Math.min(89, Math.max(12, drillPercent))}%` }}
-              >
-                <KrillionCharacterDrill
-                  gameId={activeItem?.gameId ?? (selectedId !== 'mix' ? selectedId : 'geometry-dash')}
-                  isDrilling={isDrilling}
-                  isTimeout={Boolean(currentResult && !currentResult.matched)}
-                  lastEarned={lastEarned}
-                  lastRarity={lastRarity}
-                  size="md"
-                />
-              </div>
-            </div>
-          </div>
-        </aside>
       </div>
     </main>
   );

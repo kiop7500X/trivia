@@ -5,7 +5,11 @@ import {
   Crosshair,
   Gauge,
   Grid2X2,
+  Hash,
+  Keyboard,
   Layers,
+  MousePointerClick,
+  Palette,
   Sparkles,
   Trophy,
   Volume2,
@@ -16,12 +20,16 @@ import { MINIGAMES_COPY, UI_COPY } from '../i18n';
 import type { Language, MiniGameBestMap, MiniGameId } from '../types';
 import { AimTrainerGame } from './minigames/AimTrainerGame';
 import { AlchemyMergeGame } from './minigames/AlchemyMergeGame';
+import { ChimpTestGame } from './minigames/ChimpTestGame';
+import { ColorStroopGame } from './minigames/ColorStroopGame';
+import { CpsTestGame } from './minigames/CpsTestGame';
 import { FootballGame } from './minigames/FootballGame';
 import { FpsBenchmarkGame } from './minigames/FpsBenchmarkGame';
 import { MemoryMatchGame } from './minigames/MemoryMatchGame';
 import { PatternMemoryGame } from './minigames/PatternMemoryGame';
 import { ReactionGame } from './minigames/ReactionGame';
 import { SpeedMathGame } from './minigames/SpeedMathGame';
+import { TypingSpeedGame } from './minigames/TypingSpeedGame';
 
 interface MiniGamesViewProps {
   lang: Language;
@@ -48,6 +56,10 @@ const MINI_GAME_ORDER: Array<{
   { id: 'football', Icon: Trophy, lowerIsBetter: false, tone: 'text-emerald-600 dark:text-emerald-400' },
   { id: 'fps', Icon: Gauge, lowerIsBetter: false, tone: 'text-cyan-600 dark:text-cyan-400' },
   { id: 'merge', Icon: Sparkles, lowerIsBetter: false, tone: 'text-orange-600 dark:text-orange-400' },
+  { id: 'cps', Icon: MousePointerClick, lowerIsBetter: false, tone: 'text-amber-600 dark:text-amber-400' },
+  { id: 'typing', Icon: Keyboard, lowerIsBetter: false, tone: 'text-sky-600 dark:text-sky-400' },
+  { id: 'stroop', Icon: Palette, lowerIsBetter: false, tone: 'text-purple-600 dark:text-purple-400' },
+  { id: 'chimp', Icon: Hash, lowerIsBetter: false, tone: 'text-cyan-600 dark:text-cyan-400' },
 ];
 
 export function MiniGamesView({
@@ -94,8 +106,8 @@ export function MiniGamesView({
         </button>
       </div>
 
-      {/* 8 quick-switch mini-game buttons bar */}
-      <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      {/* 12 quick-switch mini-game buttons bar */}
+      <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         {MINI_GAME_ORDER.map(({ id, Icon, tone }) => {
           const isSelected = activeGame === id;
           const meta = mt.games[id];
@@ -180,6 +192,34 @@ export function MiniGamesView({
               lang={lang}
               soundEnabled={soundEnabled}
               onFinish={(count) => onRecordScore('merge', count, false)}
+            />
+          )}
+          {activeGame === 'cps' && (
+            <CpsTestGame
+              lang={lang}
+              soundEnabled={soundEnabled}
+              onFinish={(cps) => onRecordScore('cps', cps, false)}
+            />
+          )}
+          {activeGame === 'typing' && (
+            <TypingSpeedGame
+              lang={lang}
+              soundEnabled={soundEnabled}
+              onFinish={(wpm) => onRecordScore('typing', wpm, false)}
+            />
+          )}
+          {activeGame === 'stroop' && (
+            <ColorStroopGame
+              lang={lang}
+              soundEnabled={soundEnabled}
+              onFinish={(score) => onRecordScore('stroop', score, false)}
+            />
+          )}
+          {activeGame === 'chimp' && (
+            <ChimpTestGame
+              lang={lang}
+              soundEnabled={soundEnabled}
+              onFinish={(maxCount) => onRecordScore('chimp', maxCount, false)}
             />
           )}
         </div>
