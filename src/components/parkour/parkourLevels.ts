@@ -43,7 +43,119 @@ export interface ParkourSpike {
   h: number;
 }
 
-export type MonsterKind = 'slime' | 'archer' | 'guard' | 'drone';
+export type WeaponId = 'blade' | 'axe' | 'spear' | 'bow' | 'blaster' | 'hammer';
+
+export interface WeaponConfig {
+  id: WeaponId;
+  nameAr: string;
+  nameEn: string;
+  kind: 'melee' | 'ranged';
+  damage: number;
+  range: number;
+  cooldown: number;
+  dashSpeed: number;
+  projSpeed?: number;
+  projRadius?: number;
+  color: string;
+  glow: string;
+  slotKey: number;
+}
+
+export const WEAPON_ORDER: WeaponId[] = ['blade', 'axe', 'spear', 'bow', 'blaster', 'hammer'];
+
+export const WEAPONS: Record<WeaponId, WeaponConfig> = {
+  blade: {
+    id: 'blade',
+    nameAr: 'سيف الحديد',
+    nameEn: 'Iron Blade',
+    kind: 'melee',
+    damage: 28,
+    range: 76,
+    cooldown: 0.30,
+    dashSpeed: 470,
+    color: '#e2e8f0',
+    glow: '#38bdf8',
+    slotKey: 1,
+  },
+  axe: {
+    id: 'axe',
+    nameAr: 'فأس العاصفة',
+    nameEn: 'Storm Axe',
+    kind: 'melee',
+    damage: 48,
+    range: 92,
+    cooldown: 0.42,
+    dashSpeed: 410,
+    color: '#f59e0b',
+    glow: '#fde047',
+    slotKey: 2,
+  },
+  spear: {
+    id: 'spear',
+    nameAr: 'رمح البرق',
+    nameEn: 'Bolt Spear',
+    kind: 'melee',
+    damage: 40,
+    range: 122,
+    cooldown: 0.28,
+    dashSpeed: 560,
+    color: '#38bdf8',
+    glow: '#bae6fd',
+    slotKey: 3,
+  },
+  bow: {
+    id: 'bow',
+    nameAr: 'قوس النار',
+    nameEn: 'Flame Bow',
+    kind: 'ranged',
+    damage: 38,
+    range: 640,
+    cooldown: 0.34,
+    dashSpeed: 0,
+    projSpeed: 740,
+    projRadius: 9,
+    color: '#fb923c',
+    glow: '#fed7aa',
+    slotKey: 4,
+  },
+  blaster: {
+    id: 'blaster',
+    nameAr: 'مدفع البلازما',
+    nameEn: 'Pulse Blaster',
+    kind: 'ranged',
+    damage: 34,
+    range: 720,
+    cooldown: 0.22,
+    dashSpeed: 0,
+    projSpeed: 880,
+    projRadius: 8,
+    color: '#22d3ee',
+    glow: '#a5f3fc',
+    slotKey: 5,
+  },
+  hammer: {
+    id: 'hammer',
+    nameAr: 'مطرقة الرعد',
+    nameEn: 'Thunder Hammer',
+    kind: 'melee',
+    damage: 66,
+    range: 108,
+    cooldown: 0.48,
+    dashSpeed: 390,
+    color: '#a855f7',
+    glow: '#e9d5ff',
+    slotKey: 6,
+  },
+};
+
+export type MonsterKind =
+  | 'slime'
+  | 'archer'
+  | 'guard'
+  | 'drone'
+  | 'armored_slime'
+  | 'spike_golem'
+  | 'iron_brute';
 
 export interface ParkourMonsterSpawn {
   id: number;
@@ -54,17 +166,108 @@ export interface ParkourMonsterSpawn {
   maxX: number;
   hp: number;
   speed: number;
+  noStomp?: boolean;
+  isMiniBoss?: boolean;
+  labelAr?: string;
+  labelEn?: string;
 }
 
-export interface ParkourOrbSpawn {
+export interface ParkourWeaponSpawn {
   id: number;
   x: number;
   y: number;
+  weaponId: WeaponId;
 }
 
 export interface ParkourCheckpoint {
   x: number;
   y: number;
+}
+
+export interface BossConfig {
+  stageNumber: number;
+  tier: 1 | 2 | 3 | 4 | 5;
+  name: string;
+  hp: number;
+  bodyColor: string;
+  capeColor: string;
+  accentColor: string;
+  eyeColor: string;
+  crownColor: string;
+  speedMult: number;
+  damage: number;
+}
+
+export const BOSS_CONFIGS: Record<number, BossConfig> = {
+  10: {
+    stageNumber: 10,
+    tier: 1,
+    name: 'SSL GUY',
+    hp: 300,
+    bodyColor: '#0f172a',
+    capeColor: '#0369a1',
+    accentColor: '#38bdf8',
+    eyeColor: '#22d3ee',
+    crownColor: '#7dd3fc',
+    speedMult: 1.05,
+    damage: 22,
+  },
+  20: {
+    stageNumber: 20,
+    tier: 2,
+    name: 'THE SHADOW',
+    hp: 400,
+    bodyColor: '#18181b',
+    capeColor: '#451a03',
+    accentColor: '#f59e0b',
+    eyeColor: '#fb923c',
+    crownColor: '#fbbf24',
+    speedMult: 1.18,
+    damage: 25,
+  },
+  30: {
+    stageNumber: 30,
+    tier: 3,
+    name: '???',
+    hp: 500,
+    bodyColor: '#062c22',
+    capeColor: '#4c1d95',
+    accentColor: '#34d399',
+    eyeColor: '#f472b6',
+    crownColor: '#a78bfa',
+    speedMult: 1.32,
+    damage: 28,
+  },
+  40: {
+    stageNumber: 40,
+    tier: 4,
+    name: 'X',
+    hp: 620,
+    bodyColor: '#1c0609',
+    capeColor: '#7f1d1d',
+    accentColor: '#ef4444',
+    eyeColor: '#fef08a',
+    crownColor: '#fb7185',
+    speedMult: 1.45,
+    damage: 32,
+  },
+  50: {
+    stageNumber: 50,
+    tier: 5,
+    name: 'AZZOUZ',
+    hp: 760,
+    bodyColor: '#1e1b4b',
+    capeColor: '#581c87',
+    accentColor: '#a855f7',
+    eyeColor: '#f43f5e',
+    crownColor: '#facc15',
+    speedMult: 1.58,
+    damage: 35,
+  },
+};
+
+export function isBossStageNumber(stageNumber: number): boolean {
+  return stageNumber in BOSS_CONFIGS;
 }
 
 export interface ParkourStage {
@@ -78,10 +281,11 @@ export interface ParkourStage {
   goalY: number;
   isBossStage: boolean;
   bossName?: string;
+  bossConfig?: BossConfig;
   platforms: ParkourPlatform[];
   spikes: ParkourSpike[];
   monsters: ParkourMonsterSpawn[];
-  orbs: ParkourOrbSpawn[];
+  weapons: ParkourWeaponSpawn[];
   checkpoints: ParkourCheckpoint[];
 }
 
@@ -198,7 +402,7 @@ export function getBiomeForStage(stageNumber: number): ParkourBiome {
   return PARKOUR_BIOMES.royal_citadel;
 }
 
-// Fast deterministic PRNG so every stage 1..50 is identical and handcrafted-feeling
+// Fast deterministic PRNG so every stage 1..50 is consistent and handcrafted-feeling
 function createRng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -209,36 +413,44 @@ function createRng(seed: number): () => number {
   };
 }
 
+const PICKUP_POOL: WeaponId[] = ['axe', 'spear', 'bow', 'blaster', 'hammer'];
+
 export function buildParkourStage(stageNumberRaw: number): ParkourStage {
   const stageNumber = Math.max(1, Math.min(TOTAL_PARKOUR_STAGES, Math.floor(stageNumberRaw)));
   const biome = getBiomeForStage(stageNumber);
 
-  // STAGE 50 — Epic Final Boss Arena: AZZOUZ
-  if (stageNumber === TOTAL_PARKOUR_STAGES) {
+  // STAGES 10, 20, 30, 40, 50 — Escalating Boss Arenas!
+  const bossConfig = BOSS_CONFIGS[stageNumber];
+  if (bossConfig) {
     const platforms: ParkourPlatform[] = [
-      // Grand Arena Floor
       { id: 1, x: 40, y: 560, w: 1480, h: 90, kind: 'solid' },
-      // Left & Right Low Platforms
       { id: 2, x: 160, y: 430, w: 220, h: 26, kind: 'solid' },
       { id: 3, x: 1180, y: 430, w: 220, h: 26, kind: 'solid' },
-      // Center High Throne Platform
       { id: 4, x: 640, y: 350, w: 280, h: 28, kind: 'solid' },
-      // Flanking Bounce Pads to dodge AZZOUZ shockwaves & stomp his crown
       { id: 5, x: 430, y: 536, w: 110, h: 24, kind: 'bounce' },
       { id: 6, x: 1020, y: 536, w: 110, h: 24, kind: 'bounce' },
-      // Moving Aerial Bridges for stylish escapes
-      { id: 7, x: 390, y: 270, w: 140, h: 22, kind: 'moving', moveAxis: 'y', moveRange: 48, moveSpeed: 1.8, movePhase: 0 },
-      { id: 8, x: 1030, y: 270, w: 140, h: 22, kind: 'moving', moveAxis: 'y', moveRange: 48, moveSpeed: 1.8, movePhase: Math.PI },
+      { id: 7, x: 390, y: 270, w: 140, h: 22, kind: 'moving', moveAxis: 'y', moveRange: 48, moveSpeed: 1.4 + bossConfig.tier * 0.25, movePhase: 0 },
+      { id: 8, x: 1030, y: 270, w: 140, h: 22, kind: 'moving', moveAxis: 'y', moveRange: 48, moveSpeed: 1.4 + bossConfig.tier * 0.25, movePhase: Math.PI },
     ];
 
-    // Two helpful initial trivia orbs inside the arena to reward healing/power
-    const orbs: ParkourOrbSpawn[] = [
-      { id: 1, x: 270, y: 382 },
-      { id: 2, x: 1290, y: 382 },
+    const spikes: ParkourSpike[] =
+      bossConfig.tier >= 3
+        ? [
+            { x: 580, y: 538, w: 36, h: 22 },
+            { x: 944, y: 538, w: 36, h: 22 },
+          ]
+        : [];
+
+    // Weapon crates inside Boss Arena!
+    const w1 = PICKUP_POOL[(bossConfig.tier + 1) % PICKUP_POOL.length];
+    const w2 = PICKUP_POOL[(bossConfig.tier + 3) % PICKUP_POOL.length];
+    const weapons: ParkourWeaponSpawn[] = [
+      { id: 1, x: 270, y: 382, weaponId: w1 },
+      { id: 2, x: 1290, y: 382, weaponId: w2 },
     ];
 
     return {
-      stageNumber: TOTAL_PARKOUR_STAGES,
+      stageNumber,
       biome,
       length: 1600,
       killY: 900,
@@ -247,32 +459,33 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
       goalX: 1440,
       goalY: 465,
       isBossStage: true,
-      bossName: 'AZZOUZ',
+      bossName: bossConfig.name,
+      bossConfig,
       platforms,
-      spikes: [],
+      spikes,
       monsters: [],
-      orbs,
+      weapons,
       checkpoints: [],
     };
   }
 
-  // Stages 1..49 — Progressively longer, richer, prettier action-parkour courses
+  // Stages 1..49 — Action-parkour courses with Checkpoints, Weapons, and Un-stompable Armored Guardians!
   const rng = createRng(stageNumber * 9187 + 1337);
   const diff = (stageNumber - 1) / 48; // 0.0 -> 1.0
 
-  const platformCount = Math.round(11 + diff * 13); // 11 platforms on Stage 1 up to 24 on Stage 49
+  const platformCount = Math.round(11 + diff * 13); // 11 -> 24
   const platforms: ParkourPlatform[] = [];
   const spikes: ParkourSpike[] = [];
   const monsters: ParkourMonsterSpawn[] = [];
-  const orbs: ParkourOrbSpawn[] = [];
+  const weapons: ParkourWeaponSpawn[] = [];
   const checkpoints: ParkourCheckpoint[] = [];
 
   let nextPlatId = 1;
   let nextMonsterId = 1;
-  let nextOrbId = 1;
+  let nextWeaponId = 1;
 
-  // Starting sanctuary platform
-  const startW = 300;
+  // Starting sanctuary platform with a welcoming weapon crate nearby!
+  const startW = 310;
   let curX = 60;
   let curY = 500;
   platforms.push({
@@ -284,40 +497,55 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
     kind: 'solid',
   });
 
-  // Always place one early welcoming trivia orb on easy stages, or scattered on harder ones
-  const targetOrbs = stageNumber <= 4 ? 2 : 3;
-  const orbStepIndices = new Set<number>();
-  for (let o = 0; o < targetOrbs; o++) {
+  // Always place one early weapon crate right on Stage 1..49 starting path!
+  const startWeapon: WeaponId = PICKUP_POOL[(stageNumber - 1) % PICKUP_POOL.length];
+  weapons.push({
+    id: nextWeaponId++,
+    x: curX + 245,
+    y: curY - 46,
+    weaponId: startWeapon,
+  });
+
+  // Additional weapon pickups scattered through the stage
+  const targetWeapons = stageNumber <= 6 ? 2 : 3;
+  const weaponStepIndices = new Set<number>();
+  for (let wIdx = 0; wIdx < targetWeapons; wIdx++) {
     const idx = Math.max(
-      1,
-      Math.min(platformCount - 1, Math.round(((o + 0.65) / targetOrbs) * (platformCount - 1)))
+      2,
+      Math.min(platformCount - 2, Math.round(((wIdx + 0.5) / targetWeapons) * (platformCount - 2)))
     );
-    orbStepIndices.add(idx);
+    weaponStepIndices.add(idx);
   }
 
-  const checkpointIndex = stageNumber >= 5 ? Math.floor(platformCount * 0.5) : -1;
+  // Checkpoints on EVERY non-boss stage! (1 checkpoint on short stages, 2 on longer stages)
+  const checkpointIndices = new Set<number>();
+  if (platformCount >= 16) {
+    checkpointIndices.add(Math.floor(platformCount * 0.36));
+    checkpointIndices.add(Math.floor(platformCount * 0.7));
+  } else {
+    checkpointIndices.add(Math.floor(platformCount * 0.5));
+  }
 
   curX += startW;
 
   for (let i = 1; i <= platformCount; i++) {
     const isLast = i === platformCount;
+    const isCheckpoint = checkpointIndices.has(i) && !isLast;
 
-    // Guaranteed-reachable jump gaps (player max single jump ~245px horiz, double jump ~430px horiz)
+    // Guaranteed-reachable jump gaps
     const minGap = 78 + diff * 55;
     const maxGap = 128 + diff * 92;
     let gap = minGap + rng() * (maxGap - minGap);
 
-    // Slight vertical rhythm (always inside comfortable screen band 230..570)
     const maxUp = 95 + diff * 35;
     const maxDown = 115;
     let deltaY = (rng() - 0.52) * (maxUp + maxDown);
     if (curY + deltaY < 240) deltaY = Math.abs(deltaY) * 0.7;
     if (curY + deltaY > 560) deltaY = -Math.abs(deltaY) * 0.7;
 
-    // Pick platform type progressively
     let kind: PlatformKind = 'solid';
     const roll = rng();
-    if (!isLast && i !== checkpointIndex) {
+    if (!isLast && !isCheckpoint) {
       if (stageNumber >= 2 && roll < 0.14 + diff * 0.18) {
         kind = 'moving';
       } else if (stageNumber >= 3 && roll < 0.25 + diff * 0.22) {
@@ -327,9 +555,10 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
       }
     }
 
+    // Final platform is wide enough to serve as a mini-arena for the Un-Stompable Guardian!
     let w = isLast
-      ? 310
-      : i === checkpointIndex
+      ? 430
+      : isCheckpoint
         ? 250
         : kind === 'bounce'
           ? 125
@@ -340,7 +569,6 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
               : Math.round(255 - diff * 95 + rng() * 65);
     if (w < 112) w = 112;
 
-    // Extra vertical climb after a bounce pad!
     let nextY = Math.round(curY + deltaY);
     if (i > 1 && platforms[platforms.length - 1].kind === 'bounce') {
       nextY = Math.max(220, curY - 125 - Math.round(rng() * 55));
@@ -354,7 +582,7 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
       x: nextX,
       y: nextY,
       w,
-      h: isLast || i === checkpointIndex ? 50 : kind === 'moving' || kind === 'crumble' ? 24 : 36,
+      h: isLast || isCheckpoint ? 52 : kind === 'moving' || kind === 'crumble' ? 24 : 36,
       kind,
     };
 
@@ -369,23 +597,25 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
     platforms.push(plat);
 
     // Checkpoint flag
-    if (i === checkpointIndex) {
+    if (isCheckpoint) {
       checkpoints.push({ x: nextX + w * 0.5, y: nextY });
     }
 
-    // Trivia `?` Orb above this platform (higher for bounce pads)
-    if (orbStepIndices.has(i) && !isLast) {
-      orbs.push({
-        id: nextOrbId++,
+    // Weapon Pickup Crate above this platform
+    if (weaponStepIndices.has(i) && !isLast) {
+      const wPick = PICKUP_POOL[(stageNumber + i) % PICKUP_POOL.length];
+      weapons.push({
+        id: nextWeaponId++,
         x: nextX + w * 0.5,
-        y: nextY - (kind === 'bounce' ? 115 : 64),
+        y: nextY - (kind === 'bounce' ? 112 : 60),
+        weaponId: wPick,
       });
     }
 
     // Hazards (spikes on wide solid platforms, never blocking spawn/goal/checkpoint)
     if (
       !isLast &&
-      i !== checkpointIndex &&
+      !isCheckpoint &&
       kind === 'solid' &&
       w >= 185 &&
       stageNumber >= 2 &&
@@ -396,10 +626,10 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
       spikes.push({ x: sx, y: nextY - 22, w: spikeW, h: 22 });
     }
 
-    // Monsters! Placed safely on solid platforms + aerial drones in later stages
+    // Regular monsters on intermediate platforms
     const canPlaceGroundMonster =
-      !isLast && i !== checkpointIndex && kind === 'solid' && w >= 155;
-    const monsterChance = 0.48 + diff * 0.38;
+      !isLast && !isCheckpoint && kind === 'solid' && w >= 155;
+    const monsterChance = 0.45 + diff * 0.36;
 
     if (canPlaceGroundMonster && rng() < monsterChance) {
       const mRoll = rng();
@@ -422,7 +652,6 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
         speed: mSpeed,
       });
     } else if (!isLast && stageNumber >= 8 && rng() < 0.16 + diff * 0.22) {
-      // Hovering Sky Drone between/above platforms
       const droneY = Math.max(150, nextY - 120 - Math.round(rng() * 35));
       monsters.push({
         id: nextMonsterId++,
@@ -436,7 +665,7 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
       });
     }
 
-    // Occasional high bonus solid island on longer stages for fun verticality & extra orb feel
+    // Occasional high bonus island with an extra weapon pickup
     if (
       !isLast &&
       i > 1 &&
@@ -455,8 +684,13 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
         h: 22,
         kind: 'solid',
       });
-      if (orbs.length < targetOrbs + 1) {
-        orbs.push({ id: nextOrbId++, x: highX + 75, y: highY - 52 });
+      if (weapons.length < targetWeapons + 2) {
+        weapons.push({
+          id: nextWeaponId++,
+          x: highX + 75,
+          y: highY - 50,
+          weaponId: PICKUP_POOL[(stageNumber + 2 + i) % PICKUP_POOL.length],
+        });
       }
     }
 
@@ -464,22 +698,51 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
     curY = nextY;
   }
 
+  // Last platform — Spawn the strong UN-STOMPABLE ARMORED GUARDIAN that MUST be defeated with a WEAPON!
   const lastPlat = platforms.find((p) => p.x === platforms.reduce((mx, q) => Math.max(mx, q.x), 0)) ?? platforms[platforms.length - 1];
+  const guardianKind: MonsterKind =
+    stageNumber <= 16 ? 'armored_slime' : stageNumber <= 32 ? 'spike_golem' : 'iron_brute';
+  const guardianHp =
+    guardianKind === 'armored_slime'
+      ? Math.round(80 + stageNumber * 3.5)
+      : guardianKind === 'spike_golem'
+        ? Math.round(125 + (stageNumber - 16) * 4)
+        : Math.round(180 + (stageNumber - 32) * 5);
+  const guardianH = guardianKind === 'armored_slime' ? 54 : guardianKind === 'spike_golem' ? 62 : 66;
+  const guardianLabelAr =
+    guardianKind === 'armored_slime' ? 'سلايم مدرّع' : guardianKind === 'spike_golem' ? 'غولم الأشواك' : 'الوحش المدرّع';
+  const guardianLabelEn =
+    guardianKind === 'armored_slime' ? 'IRON SLIME' : guardianKind === 'spike_golem' ? 'SPIKE GOLEM' : 'IRON BRUTE';
+
+  monsters.push({
+    id: nextMonsterId++,
+    kind: guardianKind,
+    x: lastPlat.x + lastPlat.w * 0.44,
+    y: lastPlat.y - guardianH,
+    minX: lastPlat.x + 28,
+    maxX: lastPlat.x + lastPlat.w - 110,
+    hp: guardianHp,
+    speed: 68 + diff * 48,
+    noStomp: true,
+    isMiniBoss: true,
+    labelAr: guardianLabelAr,
+    labelEn: guardianLabelEn,
+  });
 
   return {
     stageNumber,
     biome,
-    length: curX + 220,
+    length: curX + 240,
     killY: 880,
-    spawnX: 165,
+    spawnX: 155,
     spawnY: 440,
-    goalX: lastPlat.x + lastPlat.w * 0.62,
+    goalX: lastPlat.x + lastPlat.w * 0.80,
     goalY: lastPlat.y - 88,
     isBossStage: false,
     platforms,
     spikes,
     monsters,
-    orbs,
+    weapons,
     checkpoints,
   };
 }
