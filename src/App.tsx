@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { FootballDraftView } from './components/FootballDraftView';
 import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
+import { HorrorGameView } from './components/HorrorGameView';
 import { KrillionGameView } from './components/KrillionGameView';
 import { MiniGamesView } from './components/MiniGamesView';
-import { OnlineDuelView } from './components/OnlineDuelView';
+import { ParkourGameView } from './components/ParkourGameView';
 import { QuizPlayView } from './components/QuizPlayView';
 import { QuizSetupView } from './components/QuizSetupView';
 import { RecordsView } from './components/RecordsView';
@@ -25,7 +26,6 @@ import type {
   MiniGameId,
   QuizSettings,
   RecentAttempt,
-  ShooterMode,
   StatsMap,
   ThemeMode,
   TriviaQuestion,
@@ -117,7 +117,6 @@ export default function App() {
   const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
   const [history, setHistory] = useState<RecentAttempt[]>(() => loadHistory());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
-  const [shooterInitialMode, setShooterInitialMode] = useState<ShooterMode>('standard');
 
   const t = UI_COPY[lang];
 
@@ -223,7 +222,6 @@ export default function App() {
 
   const handleOpenShooter = useCallback(() => {
     if (soundEnabled) playClickSound();
-    setShooterInitialMode('standard');
     setView('SHOOTER');
     window.scrollTo({ top: 0 });
   }, [soundEnabled]);
@@ -244,10 +242,15 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [soundEnabled]);
 
-  const handleOpenDuel = useCallback(() => {
+  const handleOpenParkour = useCallback(() => {
     if (soundEnabled) playClickSound();
-    setShooterInitialMode('online_1v1');
-    setView('SHOOTER');
+    setView('PARKOUR');
+    window.scrollTo({ top: 0 });
+  }, [soundEnabled]);
+
+  const handleOpenHorror = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('HORROR');
     window.scrollTo({ top: 0 });
   }, [soundEnabled]);
 
@@ -347,7 +350,17 @@ export default function App() {
     return (
       <ShooterGameView
         lang={lang}
-        initialMode={shooterInitialMode}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={navigateHome}
+      />
+    );
+  }
+
+  if (view === 'HORROR') {
+    return (
+      <HorrorGameView
+        lang={lang}
         soundEnabled={soundEnabled}
         onToggleSound={handleToggleSound}
         onExit={navigateHome}
@@ -367,7 +380,8 @@ export default function App() {
         onNavigateMiniGames={() => handleOpenMiniGames()}
         onNavigateGroupGames={handleOpenGroupGames}
         onNavigateShooter={handleOpenShooter}
-        onNavigateDuel={handleOpenDuel}
+        onNavigateParkour={handleOpenParkour}
+        onNavigateHorror={handleOpenHorror}
         onNavigateRecords={navigateRecords}
         onScrollToHowItWorks={scrollToHowItWorks}
         onQuickRandom={handleQuickRandom}
@@ -385,13 +399,19 @@ export default function App() {
             onOpenKrillion={handleOpenKrillion}
             onOpenFootballDraft={handleOpenFootballDraft}
             onOpenShooter={handleOpenShooter}
-            onOpenDuel={handleOpenDuel}
+            onOpenParkour={handleOpenParkour}
+            onOpenHorror={handleOpenHorror}
             onOpenRecords={navigateRecords}
           />
         )}
 
-        {view === 'DUEL' && (
-          <OnlineDuelView lang={lang} onBackHome={navigateHome} />
+        {view === 'PARKOUR' && (
+          <ParkourGameView
+            lang={lang}
+            soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+            onBackHome={navigateHome}
+          />
         )}
 
         {view === 'FOOTBALL_DRAFT' && (

@@ -1,4 +1,4 @@
-import { Crosshair, Globe, Moon, Shuffle, Sun, Swords, Users } from 'lucide-react';
+import { Crosshair, Flame, Footprints, Globe, Moon, Shuffle, Sun, Users } from 'lucide-react';
 import { UI_COPY } from '../i18n';
 import type { AppView, Language, ThemeMode } from '../types';
 
@@ -12,7 +12,8 @@ interface TopBarProps {
   onNavigateMiniGames: () => void;
   onNavigateGroupGames: () => void;
   onNavigateShooter: () => void;
-  onNavigateDuel: () => void;
+  onNavigateParkour: () => void;
+  onNavigateHorror: () => void;
   onNavigateRecords: () => void;
   onScrollToHowItWorks: () => void;
   onQuickRandom: () => void;
@@ -28,7 +29,8 @@ export function TopBar({
   onNavigateMiniGames,
   onNavigateGroupGames,
   onNavigateShooter,
-  onNavigateDuel,
+  onNavigateParkour,
+  onNavigateHorror,
   onNavigateRecords,
   onScrollToHowItWorks,
   onQuickRandom,
@@ -153,17 +155,32 @@ export function TopBar({
 
           <button
             type="button"
-            onClick={onNavigateDuel}
-            aria-label={lang === 'ar' ? 'دويل (ضد واحد)' : 'Online Duel'}
-            title={lang === 'ar' ? 'دويل (ضد واحد)' : 'Online Duel'}
-            className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 sm:h-11 sm:px-4 sm:text-sm cursor-pointer ${
-              currentView === 'DUEL'
-                ? 'bg-violet-500 text-white ring-2 ring-violet-300'
-                : 'bg-violet-600 text-white hover:bg-violet-500'
+            onClick={onNavigateParkour}
+            aria-label={lang === 'ar' ? 'باركور (50 مرحلة)' : 'Parkour (50 Stages)'}
+            title={lang === 'ar' ? 'باركور (50 مرحلة)' : 'Parkour (50 Stages)'}
+            className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 sm:h-11 sm:px-3.5 sm:text-sm cursor-pointer ${
+              currentView === 'PARKOUR'
+                ? 'bg-sky-400 text-slate-950 ring-2 ring-sky-200'
+                : 'bg-sky-600 text-white hover:bg-sky-500'
             }`}
           >
-            <Swords className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">{lang === 'ar' ? 'دويل' : 'Duel'}</span>
+            <Footprints className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">{lang === 'ar' ? 'باركور' : 'Parkour'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onNavigateHorror}
+            aria-label={lang === 'ar' ? 'بيت الفانوس (رعب)' : 'Lantern Manor (Horror)'}
+            title={lang === 'ar' ? 'بيت الفانوس (رعب)' : 'Lantern Manor (Horror)'}
+            className={`inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:h-11 sm:px-3.5 sm:text-sm cursor-pointer ${
+              currentView === 'HORROR'
+                ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-200'
+                : 'bg-zinc-900 text-amber-300 ring-1 ring-amber-500/40 hover:bg-zinc-800'
+            }`}
+          >
+            <Flame className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">{lang === 'ar' ? 'رعب' : 'Horror'}</span>
           </button>
 
           <button

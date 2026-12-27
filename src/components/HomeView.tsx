@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Calculator,
   Crosshair,
+  Flame,
+  Footprints,
   Gamepad2,
   Gauge,
   Grid2X2,
@@ -14,7 +16,6 @@ import {
   Palette,
   Pickaxe,
   Sparkles,
-  Swords,
   Trophy,
   Users,
   Zap,
@@ -34,7 +35,8 @@ interface HomeViewProps {
   onOpenKrillion: (gameId?: string) => void;
   onOpenFootballDraft: () => void;
   onOpenShooter: () => void;
-  onOpenDuel: () => void;
+  onOpenParkour: () => void;
+  onOpenHorror: () => void;
   onOpenRecords: () => void;
 }
 
@@ -76,7 +78,8 @@ export function HomeView({
   onOpenKrillion,
   onOpenFootballDraft,
   onOpenShooter,
-  onOpenDuel,
+  onOpenParkour,
+  onOpenHorror,
   onOpenRecords,
 }: HomeViewProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
@@ -154,11 +157,20 @@ export function HomeView({
 
             <button
               type="button"
-              onClick={onOpenDuel}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors duration-150 hover:bg-violet-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 cursor-pointer whitespace-nowrap shrink-0"
+              onClick={onOpenParkour}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors duration-150 hover:bg-sky-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Swords className="h-4 w-4" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'تحدي أونلاين بالكود (دويل)' : 'Online Duel (Code)'}</span>
+              <Footprints className="h-4 w-4" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'باركور (50 مرحلة)' : 'Parkour (50 Stages)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenHorror}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-bold text-amber-300 ring-1 ring-amber-500/50 shadow-sm transition-colors duration-150 hover:bg-zinc-900 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Flame className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'بيت الفانوس (رعب)' : 'Lantern Manor (Horror)'}</span>
             </button>
 
             <button
