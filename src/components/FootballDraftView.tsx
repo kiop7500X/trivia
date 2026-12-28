@@ -135,6 +135,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
 
     const tierCounts = {
       mythic: 0,
+      blue: 0,
       legend: 0,
       special: 0,
       gold: 0,
@@ -874,7 +875,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-              {(['mythic', 'legend', 'special', 'gold', 'silver', 'bronze'] as const).map((tier) => (
+              {(['mythic', 'blue', 'legend', 'special', 'gold', 'silver', 'bronze'] as const).map((tier) => (
                 <span
                   key={tier}
                   className={`rounded-md px-2 py-1 ${TIER_STYLES[tier].badgeBg}`}
@@ -1064,11 +1065,29 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
                 }
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 dark:border-white/15 dark:bg-[#1A202B] dark:text-slate-100"
               >
-                <option value="ALL">{isAr ? 'كل الفئات (170)' : 'All Groups (170)'}</option>
-                <option value="custom">{isAr ? 'لاعبيك (18)' : 'Your Players (18)'}</option>
-                <option value="real">{isAr ? 'لاعبون حقيقيون (80)' : 'Real Stars (80)'}</option>
-                <option value="english">{isAr ? 'أسماء إنجليزية (52)' : 'English Pool (52)'}</option>
-                <option value="weird">{isAr ? 'أسماء غريبة (20)' : 'Weird Names (20)'}</option>
+                <option value="ALL">
+                  {isAr ? `كل الفئات (${DRAFT_PLAYERS.length})` : `All Groups (${DRAFT_PLAYERS.length})`}
+                </option>
+                <option value="custom">
+                  {isAr
+                    ? `لاعبيك (${DRAFT_PLAYERS.filter((p) => p.group === 'custom').length})`
+                    : `Your Players (${DRAFT_PLAYERS.filter((p) => p.group === 'custom').length})`}
+                </option>
+                <option value="real">
+                  {isAr
+                    ? `لاعبون حقيقيون (${DRAFT_PLAYERS.filter((p) => p.group === 'real').length})`
+                    : `Real Stars (${DRAFT_PLAYERS.filter((p) => p.group === 'real').length})`}
+                </option>
+                <option value="english">
+                  {isAr
+                    ? `أسماء إنجليزية (${DRAFT_PLAYERS.filter((p) => p.group === 'english').length})`
+                    : `English Pool (${DRAFT_PLAYERS.filter((p) => p.group === 'english').length})`}
+                </option>
+                <option value="weird">
+                  {isAr
+                    ? `أسماء غريبة (${DRAFT_PLAYERS.filter((p) => p.group === 'weird').length})`
+                    : `Weird Names (${DRAFT_PLAYERS.filter((p) => p.group === 'weird').length})`}
+                </option>
               </select>
               <select
                 value={oddsSort}

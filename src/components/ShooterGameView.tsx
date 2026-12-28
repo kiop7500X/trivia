@@ -7,6 +7,7 @@ import {
   Crosshair,
   Flame,
   Grid2x2,
+  Plane,
   RotateCcw,
   Shield,
   Skull,
@@ -17,6 +18,8 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import { BattleRoyaleView } from './shooter/BattleRoyaleView';
+import { LowHealthBloodOverlay } from './shooter/LowHealthBloodOverlay';
 import type { Language, ShooterMode, ShooterWeaponId } from '../types';
 import {
   playEmptyClick,
@@ -200,12 +203,13 @@ const _ndcCenter = new THREE.Vector2(0, 0);
 const _raycaster = new THREE.Raycaster();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
-export function ShooterGameView({
+function ArenaShooterView({
   lang,
   soundEnabled,
   onToggleSound,
   onExit,
-}: ShooterGameViewProps) {
+  onLaunchBR,
+}: ShooterGameViewProps & { onLaunchBR: () => void }) {
   const isAr = lang === 'ar';
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -2450,6 +2454,9 @@ export function ShooterGameView({
       {/* Isolated WebGL mount */}
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
+      {/* Low-HP red corner blood overlay */}
+      <LowHealthBloodOverlay hp={hp} active={gameState === 'PLAYING'} />
+
       {/* Speed vignette flash while sliding */}
       {isSliding && gameState === 'PLAYING' && (
         <div
@@ -2896,8 +2903,8 @@ export function ShooterGameView({
               {isAr ? 'لعبة شوتر' : 'Shooter Game'}
             </h1>
 
-            {/* 3 Game Modes */}
-            <div className="mt-5 grid grid-cols-1 gap-3 text-start sm:grid-cols-3">
+            {/* 4 Game Modes */}
+            <div className="mt-5 grid grid-cols-1 gap-3 text-start sm:grid-cols-2 lg:grid-cols-4">
               <button
                 type="button"
                 onClick={() => setMode('standard')}
@@ -2951,6 +2958,24 @@ export function ShooterGameView({
                   {isAr ? 'كل قتلة ترقّيك لسلاح أقوى حتى #25 باريت!' : 'Upgrade on every kill up to #25 Barrett!'}
                 </p>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('battleroyale')}
+                className={`rounded-xl border p-3.5 transition-colors cursor-pointer ${
+                  mode === 'battleroyale'
+                    ? 'border-sky-400 bg-sky-500/20 text-white'
+                    : 'border-white/10 bg-slate-950/60 text-slate-300 hover:border-sky-400/50'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-sm font-bold text-sky-400">
+                  <Plane className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{isAr ? 'باتل رويال' : 'Battle Royale'}</span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300">
+                  {isAr ? '100 لاعب، باص طائر، صناديق نادرة، ميدكت وزون!' : '100 players, Sky-Bus drop, rarity chests & storm!'}
+                </p>
+              </button>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-slate-950/60 p-3 text-xs text-slate-300 sm:grid-cols-3">
@@ -2965,10 +2990,21 @@ export function ShooterGameView({
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => actionsRef.current.startPlay(mode)}
-                className="min-h-[48px] rounded-xl bg-amber-500 px-8 py-3 text-base font-bold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer"
+                onClick={() => {
+                  if (mode === 'battleroyale') {
+                    document.exitPointerLock?.();
+                    onLaunchBR();
+                  } else {
+                    actionsRef.current.startPlay(mode);
+                  }
+                }}
+                className={`min-h-[48px] rounded-xl px-8 py-3 text-base font-bold text-slate-950 transition-colors cursor-pointer ${
+                  mode === 'battleroyale' ? 'bg-sky-400 hover:bg-sky-300' : 'bg-amber-500 hover:bg-amber-400'
+                }`}
               >
-                {isAr ? 'ابدأ القتال الآن' : 'Deploy Now'}
+                {mode === 'battleroyale'
+                  ? isAr ? 'اركب الباص الطائر (100 لاعب)' : 'Board Sky-Bus (100 Players)'
+                  : isAr ? 'ابدأ القتال الآن' : 'Deploy Now'}
               </button>
               <button
                 type="button"
@@ -3055,4 +3091,22 @@ export function ShooterGameView({
       )}
     </div>
   );
+}
+
+export function ShooterGameView(props: ShooterGameViewProps) {
+  const [brActive, setBrActive] = useState(false);
+
+  if (brActive) {
+    return (
+      <BattleRoyaleView
+        lang={props.lang}
+        soundEnabled={props.soundEnabled}
+        onToggleSound={props.onToggleSound}
+        onBackToMenu={() => setBrActive(false)}
+        onExit={props.onExit}
+      />
+    );
+  }
+
+  return <ArenaShooterView {...props} onLaunchBR={() => setBrActive(true)} />;
 }

@@ -244,7 +244,7 @@ export function HorrorGameView({
 
   const [gameState, setGameState] = useState<'MENU' | 'PLAYING' | 'GAMEOVER' | 'ESCAPED'>('MENU');
   const [pointerLocked, setPointerLocked] = useState(false);
-  const [chances, setChances] = useState(3);
+  const [chances, setChances] = useState(1);
   const [oil, setOil] = useState(100);
   const [inventory, setInventory] = useState<InventorySlot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState(0);
@@ -856,16 +856,8 @@ export function HorrorGameView({
     dashShadow.visible = false;
     scene.add(dashShadow);
 
-    // Patrol waypoints across Ground, Upper Floor, and Rooftop
-    const entityWaypoints = [
-      new THREE.Vector3(-7.0, 0, 1.5),
-      new THREE.Vector3(0.0, 0, -5.5),
-      new THREE.Vector3(7.0, 0, 2.0),
-      new THREE.Vector3(-2.0, 3.6, -5.5),
-      new THREE.Vector3(3.0, 3.6, -5.2),
-      new THREE.Vector3(-2.0, 7.2, 0.0),
-      new THREE.Vector3(2.0, 7.2, 4.0),
-    ];
+    // Hide stalking entity initially until Red Master Key awakens the final chase
+    entityGroup.visible = false;
 
     // Simulation state
     const playerPos = new THREE.Vector3(0, 0, 6.2);
@@ -873,7 +865,7 @@ export function HorrorGameView({
     let pitch = 0;
     let curEye = EYE_STAND;
     let isCrouching = false;
-    let chancesLeft = 3;
+    let chancesLeft = 1;
     let oilLeft = 100;
     let flareTimer = 0;
     let footstepAcc = 0;
@@ -883,10 +875,10 @@ export function HorrorGameView({
     let scaresCount = 0;
     let graceTimer = 3.0;
     let jumpscareTimer = 0;
-    let entityWpIdx = 1;
-    let entitySpeed = 2.05;
+    let entitySpeed = 3.35;
+    let finalChaseActive = false;
     let dashTimer = 0;
-    let nextDashAt = 24 + Math.random() * 14;
+    let nextDashAt = 120;
     let dashStart = new THREE.Vector3();
     let dashEnd = new THREE.Vector3();
     let safeOpened = false;
@@ -950,8 +942,8 @@ export function HorrorGameView({
       pitch = 0;
       isCrouching = false;
       setCrouching(false);
-      chancesLeft = 3;
-      setChances(3);
+      chancesLeft = 1;
+      setChances(1);
       oilLeft = 100;
       setOil(100);
       elapsed = 0;
@@ -961,10 +953,12 @@ export function HorrorGameView({
       graceTimer = 4.5;
       jumpscareTimer = 0;
       setJumpscareActive(false);
+      finalChaseActive = false;
+      entityGroup.visible = false;
       entityGroup.position.set(0, 0, -7.2);
       dashShadow.visible = false;
       dashTimer = 0;
-      nextDashAt = 22 + Math.random() * 14;
+      nextDashAt = 120;
       setInventory([]);
       inventoryRef.current = [];
       setSelectedSlot(0);
@@ -982,7 +976,23 @@ export function HorrorGameView({
       setSelectedSlot(next.length - 1);
       if (soundRef.current) playItemPickup();
       const meta = ITEM_META[id];
-      showToast(langRef.current === 'ar' ? `التقطت: ${meta.nameAr}` : `Picked up: ${meta.nameEn}`);
+      if (id === 'red_master_key' && !finalChaseActive) {
+        finalChaseActive = true;
+        graceTimer = 2.2;
+        entityGroup.visible = true;
+        // Spawn behind/far inside the mansion so player can sprint for the exit!
+        entityGroup.position.set(0, playerPos.y, Math.max(-9.5, playerPos.z - 12.5));
+        if (soundRef.current) playJumpscareScream();
+        jumpscareTimer = 0.65;
+        setJumpscareActive(true);
+        showToast(
+          langRef.current === 'ar'
+            ? 'الظل استيقظ! اهرب للباب الرئيسي فوراً!'
+            : 'The Shadow awakened! Escape to the Front Door NOW!'
+        );
+      } else {
+        showToast(langRef.current === 'ar' ? `التقطت: ${meta.nameAr}` : `Picked up: ${meta.nameEn}`);
+      }
       return true;
     };
 
@@ -1388,84 +1398,73 @@ export function HorrorGameView({
           -0.48
         );
 
-        // Rare atmospheric Shadow Dash Jumpscare (runs across hallway in the dark!)
-        if (elapsed >= nextDashAt && dashTimer <= 0) {
-          nextDashAt = elapsed + 30 + Math.random() * 20;
-          const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-          const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-          const center = playerPos.clone().addScaledVector(forward, 6.2);
-          center.y = playerPos.y;
-          dashStart.copy(center).addScaledVector(right, -5.2);
-          dashEnd.copy(center).addScaledVector(right, 5.2);
-          dashShadow.position.copy(dashStart);
-          dashShadow.visible = true;
-          dashTimer = 0.55;
-          scaresCount += 1;
-          setScaresSurvived(scaresCount);
-          if (soundRef.current) playShadowDashWhoosh();
-        }
-        if (dashTimer > 0) {
-          dashTimer = Math.max(0, dashTimer - dt);
-          const p = 1 - dashTimer / 0.55;
-          dashShadow.position.lerpVectors(dashStart, dashEnd, p);
-          dashShadow.lookAt(camera.position.x, dashShadow.position.y, camera.position.z);
-          if (dashTimer <= 0) dashShadow.visible = false;
-        }
-
-        // Entity stalking AI (patrols mansion, chases when close on same floor)
-        const sameFloor = Math.abs(entityGroup.position.y - playerPos.y) < 2.2;
-        const distToPlayer = entityGroup.position.distanceTo(playerPos);
-        const canSee = sameFloor && distToPlayer < (isCrouching ? 7.2 : 11.5) && graceTimer <= 0;
-
-        let targetPos: THREE.Vector3;
-        if (canSee) {
-          targetPos = playerPos;
-          entitySpeed = 2.75;
+        // Before picking up the Red Master Key:
+        // The monster NEVER kills you — it only visits every 2 minutes (120s) to scare you and leaves!
+        if (!finalChaseActive) {
+          entityGroup.visible = false;
+          if (elapsed >= nextDashAt && dashTimer <= 0) {
+            nextDashAt = elapsed + 120;
+            const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+            const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+            const center = playerPos.clone().addScaledVector(forward, 4.4);
+            center.y = playerPos.y;
+            dashStart.copy(center).addScaledVector(right, -4.6);
+            dashEnd.copy(center).addScaledVector(right, 4.6);
+            dashShadow.position.copy(dashStart);
+            dashShadow.visible = true;
+            dashTimer = 1.05;
+            jumpscareTimer = 0.72;
+            setJumpscareActive(true);
+            scaresCount += 1;
+            setScaresSurvived(scaresCount);
+            if (soundRef.current) {
+              playShadowDashWhoosh();
+              playJumpscareScream();
+            }
+          }
+          if (dashTimer > 0) {
+            dashTimer = Math.max(0, dashTimer - dt);
+            const p = 1 - dashTimer / 1.05;
+            dashShadow.position.lerpVectors(dashStart, dashEnd, p);
+            dashShadow.lookAt(camera.position.x, dashShadow.position.y, camera.position.z);
+            if (dashTimer <= 0) dashShadow.visible = false;
+          }
         } else {
-          targetPos = entityWaypoints[entityWpIdx];
-          entitySpeed = 1.95;
-          if (entityGroup.position.distanceTo(targetPos) < 1.1) {
-            entityWpIdx = (entityWpIdx + 1) % entityWaypoints.length;
+          // FINAL CHASE after grabbing the Red Master Key: hunts relentlessly to KILL (1 life)!
+          dashShadow.visible = false;
+          entityGroup.visible = true;
+          const distToPlayer = entityGroup.position.distanceTo(playerPos);
+          entitySpeed = 3.35;
+          const dirE = playerPos.clone().sub(entityGroup.position);
+          const dE = dirE.length();
+          if (dE > 0.05) {
+            dirE.divideScalar(dE);
+            entityGroup.position.addScaledVector(dirE, entitySpeed * dt);
+            entityGroup.lookAt(camera.position.x, entityGroup.position.y, camera.position.z);
           }
-        }
 
-        const dirE = targetPos.clone().sub(entityGroup.position);
-        const dE = dirE.length();
-        if (dE > 0.05) {
-          dirE.divideScalar(dE);
-          entityGroup.position.addScaledVector(dirE, entitySpeed * dt);
-          entityGroup.lookAt(camera.position.x, entityGroup.position.y, camera.position.z);
-        }
-
-        // Heartbeat intensifies as the entity gets closer!
-        if (distToPlayer < 12) {
-          const intensity = Math.max(0.2, 1 - distToPlayer / 12);
-          heartbeatAcc += dt * (0.9 + intensity * 1.45);
-          if (heartbeatAcc >= 1) {
-            heartbeatAcc = 0;
-            if (soundRef.current) playHeartbeat(intensity);
+          // Intense heartbeat during final escape chase!
+          if (distToPlayer < 18) {
+            const intensity = Math.max(0.35, 1 - distToPlayer / 18);
+            heartbeatAcc += dt * (1.2 + intensity * 1.6);
+            if (heartbeatAcc >= 1) {
+              heartbeatAcc = 0;
+              if (soundRef.current) playHeartbeat(intensity);
+            }
           }
-        }
 
-        // Caught by entity -> BIG JUMPSCARE!
-        if (sameFloor && distToPlayer < 1.28 && graceTimer <= 0) {
-          if (soundRef.current) playJumpscareScream();
-          jumpscareTimer = 0.95;
-          setJumpscareActive(true);
-          scaresCount += 1;
-          setScaresSurvived(scaresCount);
-          chancesLeft -= 1;
-          setChances(chancesLeft);
-          graceTimer = 5.0;
-
-          if (chancesLeft <= 0) {
+          // Lethal contact -> JUMPSCARE + INSTANT GAME OVER (1 life!)
+          if (distToPlayer < 1.32 && graceTimer <= 0) {
+            if (soundRef.current) playJumpscareScream();
+            jumpscareTimer = 1.0;
+            setJumpscareActive(true);
+            scaresCount += 1;
+            setScaresSurvived(scaresCount);
+            chancesLeft = 0;
+            setChances(0);
             setGameState('GAMEOVER');
             stateRef.current = 'GAMEOVER';
             document.exitPointerLock?.();
-          } else {
-            // Relocate player & monster apart so you get a fair escape chance
-            playerPos.set(0, 0, 7.2);
-            entityGroup.position.set(-2, 3.6, -5.5);
           }
         }
 
@@ -1614,15 +1613,13 @@ export function HorrorGameView({
         </div>
 
         <div className="flex items-center gap-2.5">
-          {/* 3 Chances (Hearts) */}
-          <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-black/75 px-3 py-2">
-            {[0, 1, 2].map((i) => (
-              <Heart
-                key={i}
-                className={`h-4 w-4 ${i < chances ? 'fill-rose-500 text-rose-500' : 'text-zinc-700'}`}
-                aria-hidden="true"
-              />
-            ))}
+          {/* 1 Life Only */}
+          <div className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/75 px-3 py-2">
+            <Heart
+              className={`h-4 w-4 ${chances > 0 ? 'fill-rose-500 text-rose-500' : 'text-zinc-700'}`}
+              aria-hidden="true"
+            />
+            <span className="font-mono text-[11px] font-bold text-rose-300">{chances > 0 ? '1' : '0'}</span>
           </div>
 
           {/* Lantern Oil Bar */}
@@ -1839,7 +1836,7 @@ export function HorrorGameView({
               <div><span className="font-bold text-amber-300">1–4</span> — {isAr ? 'حقيبة 4 أغراض' : '4-Slot Inventory'}</div>
               <div><span className="font-bold text-amber-300">E / Click</span> — {isAr ? 'أبواب / خزنة / التقاط' : 'Doors / Safe / Loot'}</div>
               <div><span className="font-bold text-amber-300">Shift / C</span> — {isAr ? 'ركض / انحناء' : 'Sprint / Crouch'}</div>
-              <div><span className="font-bold text-rose-400">3 ♥</span> — {isAr ? 'فرص قبل الإمساك بك' : 'Chances before defeat'}</div>
+              <div><span className="font-bold text-rose-400">1 ♥</span> — {isAr ? 'روح واحدة: يخيفك كل دقيقتين ويقتلك بعد المفتاح الأحمر' : '1 life: scares every 2 min, hunts after Red Key'}</div>
             </div>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

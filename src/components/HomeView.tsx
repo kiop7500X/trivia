@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Calculator,
   Crosshair,
+  Crown,
   Flame,
   Footprints,
   Gamepad2,
@@ -16,8 +17,8 @@ import {
   Palette,
   Pickaxe,
   Sparkles,
+  Store,
   Trophy,
-  Users,
   Zap,
 } from 'lucide-react';
 import { GAMES } from '../data/games';
@@ -37,6 +38,8 @@ interface HomeViewProps {
   onOpenShooter: () => void;
   onOpenParkour: () => void;
   onOpenHorror: () => void;
+  onOpenChess: () => void;
+  onOpenSupermarket: () => void;
   onOpenRecords: () => void;
 }
 
@@ -80,6 +83,8 @@ export function HomeView({
   onOpenShooter,
   onOpenParkour,
   onOpenHorror,
+  onOpenChess,
+  onOpenSupermarket,
   onOpenRecords,
 }: HomeViewProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
@@ -178,8 +183,44 @@ export function HomeView({
               onClick={onOpenFootballDraft}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-colors duration-150 hover:bg-emerald-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Users className="h-4 w-4" aria-hidden="true" />
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5 shrink-0 drop-shadow-sm"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10.2" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.4" />
+                <polygon points="12,7.1 15.6,9.7 14.2,13.9 9.8,13.9 8.4,9.7" fill="#0f172a" />
+                <path
+                  d="M12 7.1V2.2M15.6 9.7l4.6-1.5M14.2 13.9l2.8 4.4M9.8 13.9l-2.8 4.4M8.4 9.7L3.8 8.2"
+                  stroke="#0f172a"
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                />
+                <polygon points="12,1.8 14.6,3.1 12,4 9.4,3.1" fill="#0f172a" />
+                <polygon points="21.9,9.1 20.1,7.3 19.3,9.6 21.1,11.6" fill="#0f172a" />
+                <polygon points="2.1,9.1 3.9,7.3 4.7,9.6 2.9,11.6" fill="#0f172a" />
+                <polygon points="17.8,19.7 16.4,17.8 14.6,19.4 15.8,21.2" fill="#0f172a" />
+                <polygon points="6.2,19.7 7.6,17.8 9.4,19.4 8.2,21.2" fill="#0f172a" />
+              </svg>
               <span>{lang === 'ar' ? 'فوتبول درافت' : 'Football Draft'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenChess}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-900 px-5 py-2.5 text-sm font-bold text-amber-100 ring-1 ring-amber-400/50 transition-colors duration-150 hover:bg-amber-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Crown className="h-4 w-4 text-amber-300" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'شطرنج (500–3000)' : 'Chess (500–3000)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSupermarket}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-teal-600 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-teal-300/50 shadow-sm transition-colors duration-150 hover:bg-teal-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Store className="h-4 w-4 text-amber-200" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'محاكي السوبر ماركت 3D' : 'Supermarket Sim 3D'}</span>
             </button>
 
             <button

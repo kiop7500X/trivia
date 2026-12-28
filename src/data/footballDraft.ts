@@ -2,7 +2,7 @@ export type DraftPosition = 'GK' | 'CB' | 'LB' | 'RB' | 'CM' | 'CAM' | 'LW' | 'R
 
 export type DraftVarietyMode = 'standard' | 'wild' | 'legends' | 'balanced';
 
-export type DraftCardTier = 'mythic' | 'legend' | 'special' | 'gold' | 'silver' | 'bronze';
+export type DraftCardTier = 'mythic' | 'blue' | 'legend' | 'special' | 'gold' | 'silver' | 'bronze';
 
 export interface DraftPlayer {
   id: string;
@@ -78,8 +78,8 @@ export const VARIETY_MODES: VarietyModeDef[] = [
     id: 'balanced',
     labelEn: 'Open Variety',
     labelAr: 'تنوع متوازن',
-    descEn: 'Softer curve so you see more of all 170 players',
-    descAr: 'توزيع أخف لتجربة أكبر عدد من الـ170 لاعباً',
+    descEn: 'Softer curve so you see more of all 428 players',
+    descAr: 'توزيع أخف لتجربة أكبر عدد من الـ428 لاعباً',
     minRating: 0,
     steepness: 0.025,
     wildcardChance: 0.35,
@@ -180,28 +180,36 @@ export const FORMATIONS: FormationDef[] = [
 ];
 
 /**
- * Total Roster = 170 Unique Players:
- *  - 18 exact user-requested players (ONLY these use "jr")
- *  - 52 non-Arabic English names (NO "jr")
- *  - 80 real famous football players (NO "jr")
- *  - 20 weird funny English names (NO "jr")
+ * Total Roster = 428 Unique Players:
+ *  - 26 user-requested core players (original 18 + 8 newly added; ONLY original players use "jr")
+ *  - 152 real international / classic football stars (NO "jr")
+ *  - 180 English / club players (NO "jr")
+ *  - 70 weird / gaming English names (NO "jr")
  */
-export const DRAFT_PLAYERS: DraftPlayer[] = [
-  // ── 1) User-Requested Core Roster (18 Exact Entries — ONLY these have "jr") ──
+const BASE_DRAFT_PLAYERS: DraftPlayer[] = [
+  // ── 1) User-Requested Core Roster (26 Entries — ONLY original entries use "jr") ──
   { id: 'u-m-azzah', name: 'm.azzah jr', rating: 99, position: 'ST', isCustom: true, group: 'custom' },
-  { id: 'u-a-jazi', name: 'a.jazi jr', rating: 99, position: 'RW', isCustom: true, group: 'custom' },
+  { id: 'u-a-jazi', name: 'a.jazi jr', rating: 99, position: 'CM', isCustom: true, group: 'custom' },
   { id: 'u-b-motiry', name: 'b.motiry jr', rating: 99, position: 'CAM', isCustom: true, group: 'custom' },
+  { id: 'u-ronaldih', name: 'ronaldih', rating: 98, position: 'LW', isCustom: true, group: 'custom' },
+  { id: 'u-st-guy', name: 'st guy', rating: 98, position: 'ST', isCustom: true, group: 'custom' },
+  { id: 'u-creeper', name: 'creeper', rating: 98, position: 'LB', isCustom: true, group: 'custom' },
+  { id: 'u-adel', name: 'adel jr', rating: 97, position: 'GK', isCustom: true, group: 'custom' },
+  { id: 'u-cr7', name: 'CR7', rating: 97, position: 'LW', isCustom: true, group: 'custom' },
+  { id: 'u-fessi', name: 'fessi', rating: 97, position: 'CAM', isCustom: true, group: 'custom' },
+  { id: 'u-enderman', name: 'enderman', rating: 97, position: 'CM', isCustom: true, group: 'custom' },
   { id: 'u-bluey', name: 'bluey jr', rating: 96, position: 'CB', isCustom: true, group: 'custom' },
   { id: 'u-m-hesham', name: 'm.hesham jr', rating: 96, position: 'CM', isCustom: true, group: 'custom' },
+  { id: 'u-a-ayed-95', name: 'a.ayed', rating: 95, position: 'CAM', isCustom: true, group: 'custom' },
   { id: 'u-sami', name: 'sami jr', rating: 94, position: 'LW', isCustom: true, group: 'custom' },
   { id: 'u-rayan', name: 'rayan jr', rating: 93, position: 'RB', isCustom: true, group: 'custom' },
   { id: 'u-a-sufuiny', name: 'a.sufuiny jr', rating: 92, position: 'ST', isCustom: true, group: 'custom' },
   { id: 'u-roaf', name: 'roaf jr', rating: 91, position: 'CM', isCustom: true, group: 'custom' },
+  { id: 'u-a-ayed-90', name: 'a.ayed', rating: 90, position: 'CM', isCustom: true, group: 'custom' },
   { id: 'u-yass-ar', name: 'yass-ar jr', rating: 89, position: 'CB', isCustom: true, group: 'custom' },
   { id: 'u-oqla', name: 'oqla jr', rating: 88, position: 'GK', isCustom: true, group: 'custom' },
   { id: 'u-a-hassan', name: 'a.hassan', rating: 87, position: 'LW', isCustom: true, group: 'custom' },
   { id: 'u-n-nasser', name: 'n.nasser', rating: 85, position: 'RW', isCustom: true, group: 'custom' },
-  { id: 'u-adel', name: 'adel jr', rating: 82, position: 'GK', isCustom: true, group: 'custom' },
   { id: 'u-i-weal', name: 'i.weal jr', rating: 79, position: 'CAM', isCustom: true, group: 'custom' },
   { id: 'u-n-fahd', name: 'n.fahd jr', rating: 74, position: 'LB', isCustom: true, group: 'custom' },
   { id: 'u-steve', name: 'steve jr', rating: 70, position: 'LB', isCustom: true, group: 'custom' },
@@ -384,8 +392,108 @@ export const DRAFT_PLAYERS: DraftPlayer[] = [
   { id: 'wd-20', name: 'Thunder Belly', rating: 62, position: 'ST', group: 'weird' },
 ];
 
+// ── 5) Extra 250 Unique Players (100 + 150 Expansion — NO Arabic names, NO "jr") ──
+const EXTRA_REAL_SPECS: Array<[string, number, DraftPosition]> = [
+  // Legends & International Stars (100)
+  ['Zinedine Zidane', 94, 'CAM'], ['Ronaldinho', 94, 'LW'], ['Pele', 95, 'ST'], ['Diego Maradona', 95, 'CAM'],
+  ['Ronaldo Nazario', 94, 'ST'], ['Johan Cruyff', 93, 'CAM'], ['Paolo Maldini', 94, 'CB'], ['Roberto Carlos', 91, 'LB'],
+  ['Cafu', 91, 'RB'], ['Iker Casillas', 91, 'GK'], ['Lev Yashin', 93, 'GK'], ['Gianluigi Buffon', 92, 'GK'],
+  ['Xavi Hernandez', 92, 'CM'], ['Andres Iniesta', 92, 'CM'], ['Andrea Pirlo', 90, 'CM'], ['Steven Gerrard', 89, 'CM'],
+  ['Frank Lampard', 89, 'CM'], ['Paul Scholes', 88, 'CM'], ['David Beckham', 88, 'RW'], ['Thierry Henry', 93, 'ST'],
+  ['Didier Drogba', 89, 'ST'], ['Samuel Etoo', 90, 'ST'], ['Kaka', 91, 'CAM'], ['Luis Figo', 90, 'RW'],
+  ['Wayne Rooney', 89, 'ST'], ['Gareth Bale', 89, 'RW'], ['Eden Hazard', 89, 'LW'], ['Zlatan Ibrahimovic', 90, 'ST'],
+  ['Sergio Aguero', 89, 'ST'], ['Carlos Tevez', 87, 'ST'], ['Arjen Robben', 89, 'RW'], ['Franck Ribery', 89, 'LW'],
+  ['Wesley Sneijder', 87, 'CAM'], ['Bastian Schweinsteiger', 88, 'CM'], ['Philipp Lahm', 90, 'RB'], ['Carles Puyol', 90, 'CB'],
+  ['Fabio Cannavaro', 91, 'CB'], ['Alessandro Nesta', 91, 'CB'], ['Rio Ferdinand', 89, 'CB'], ['Nemanja Vidic', 89, 'CB'],
+  ['John Terry', 89, 'CB'], ['Ashley Cole', 88, 'LB'], ['Marcelo', 89, 'LB'], ['Dani Alves', 89, 'RB'],
+  ['Petr Cech', 89, 'GK'], ['Edwin van der Sar', 89, 'GK'], ['Oliver Kahn', 90, 'GK'], ['Dida', 87, 'GK'],
+  ['Declan Gallagher', 81, 'CB'], ['Bruno Guimaraes', 86, 'CM'], ['Alexis Mac Allister', 85, 'CM'], ['Enzo Fernandez', 83, 'CM'],
+  ['Moises Caicedo', 83, 'CM'], ['Martinelli', 84, 'LW'], ['Ollie Watkins', 84, 'ST'], ['Dominik Szoboszlai', 84, 'CAM'],
+  ['Diogo Jota', 84, 'ST'], ['Cody Gakpo', 83, 'LW'], ['Darwin Nunez', 83, 'ST'], ['Kai Havertz', 83, 'CAM'],
+  ['Leandro Trossard', 83, 'LW'], ['Ben White', 83, 'RB'], ['Jurrien Timber', 82, 'RB'], ['Pau Cubarsi', 82, 'CB'],
+  ['Gavi', 84, 'CM'], ['Fermin Lopez', 81, 'CAM'], ['Raphinha', 86, 'RW'], ['Jules Alvarez', 82, 'CM'],
+  ['Pedro Porro', 83, 'RB'], ['Cristian Romero', 85, 'CB'], ['Micky van de Ven', 83, 'CB'], ['James Maddison', 84, 'CAM'],
+  ['Dejan Kulusevski', 83, 'RW'], ['Guglielmo Vicario', 84, 'GK'], ['Mike Maignan', 87, 'GK'], ['Gregor Kobel', 86, 'GK'],
+  ['Unai Simon', 85, 'GK'], ['David Raya', 85, 'GK'], ['Giorgi Mamardashvili', 84, 'GK'], ['Yann Sommer', 85, 'GK'],
+  ['Josko Gvardiol', 85, 'LB'], ['Matthijs de Ligt', 84, 'CB'], ['Dayot Upamecano', 84, 'CB'], ['Kim Min-jae', 84, 'CB'],
+  ['Ibrahima Konate', 84, 'CB'], ['Piero Hincapie', 82, 'CB'], ['Jonathan Tah', 85, 'CB'], ['Benjamin Pavard', 84, 'RB'],
+  ['Diogo Dalot', 82, 'RB'], ['Denzel Dumfries', 83, 'RB'], ['Federico Dimarco', 85, 'LB'], ['Ferland Mendy', 83, 'LB'],
+  ['Marc Cucurella', 82, 'LB'], ['Destiny Udogie', 82, 'LB'], ['Alejandro Balde', 82, 'LB'], ['Hakan Calhanoglu', 86, 'CM'],
+  ['Aurelien Tchouameni', 85, 'CM'], ['Warren Zaire-Emery', 82, 'CM'], ['Joao Neves', 83, 'CM'], ['Teun Koopmeiners', 83, 'CM'],
+];
+
+const EXTRA_ENGLISH_FIRST = [
+  'Liam', 'Noah', 'Oliver', 'Elijah', 'James', 'Lucas', 'Henry', 'Alexander', 'Sebastian', 'Jack',
+  'Daniel', 'Matthew', 'Samuel', 'David', 'Joseph', 'Carter', 'Wyatt', 'Julian', 'Grayson', 'Isaac',
+  'Gabriel', 'Anthony', 'Hudson', 'Lincoln', 'Thomas', 'Charles', 'Joshua', 'Ezra', 'Andrew', 'Nolan',
+];
+const EXTRA_ENGLISH_LAST = [
+  'Miller', 'Wilson', 'Taylor', 'Anderson', 'Thomas', 'Jackson', 'White', 'Harris', 'Martin', 'Thompson',
+  'Clark', 'Lewis', 'Robinson', 'Hall', 'Allen', 'Young', 'King', 'Wright', 'Scott', 'Green',
+  'Baker', 'Adams', 'Nelson', 'Hill', 'Campbell', 'Roberts', 'Carter', 'Phillips', 'Evans', 'Turner',
+];
+const EXTRA_WEIRD_SPECS: Array<[string, number, DraftPosition]> = [
+  ['Pixel Knight', 86, 'ST'], ['Lag Spike', 74, 'CM'], ['Blaze Runner', 88, 'LW'], ['Iron Golem', 91, 'CB'],
+  ['Shadow Fox', 84, 'RW'], ['Turbo Taco', 79, 'ST'], ['Neon Striker', 87, 'CAM'], ['Glitch Keeper', 82, 'GK'],
+  ['Frostbite Max', 83, 'LB'], ['Skywalker Ben', 85, 'RB'], ['Mega Biscuit', 71, 'CB'], ['Rocket Boots', 88, 'RW'],
+  ['Laser Feet', 86, 'LW'], ['Pancake Pro', 73, 'CM'], ['Cyber Wolf', 89, 'ST'], ['Sonic Dribble', 87, 'CAM'],
+  ['Bouncy Castle', 75, 'GK'], ['Slippery Glove', 69, 'GK'], ['Captain Clutch', 90, 'CM'], ['Phantom Back', 81, 'RB'],
+  ['Obsidian Wall', 92, 'CB'], ['Emerald Pass', 85, 'CM'], ['Diamond Shot', 91, 'ST'], ['Goldfish Greg', 64, 'LB'],
+  ['Couch Potato', 62, 'RB'], ['Noodle Keeper', 66, 'GK'], ['Spark Plug', 78, 'RW'], ['Storm Chaser', 84, 'LW'],
+  ['Midnight Owl', 80, 'CAM'], ['Pizza Delivery', 72, 'ST'], ['Cactus Jack', 77, 'CB'], ['Volcano Vic', 83, 'ST'],
+  ['Ninja Turtle', 85, 'RB'], ['Velcro Boots', 82, 'CAM'], ['Turbo Hamster', 68, 'LB'], ['Sniper Sam', 88, 'ST'],
+  ['Cloud Nine', 80, 'LW'], ['Brick Layer', 74, 'CB'], ['Espresso Ed', 76, 'CM'], ['Velvet Touch', 86, 'CAM'],
+  ['Thunder Bolt', 89, 'RW'], ['Arctic Fox', 82, 'LB'], ['Blizzard GK', 84, 'GK'], ['Gravy Boat', 63, 'CM'],
+  ['Popcorn Pete', 67, 'LW'], ['Magnetic Dan', 79, 'GK'], ['Jetpack Joe', 87, 'RW'], ['Stealth Mode', 83, 'CM'],
+  ['Golden Glove', 90, 'GK'], ['Meteor Strike', 92, 'ST'],
+];
+
+const ALL_DRAFT_POS: DraftPosition[] = ['GK', 'CB', 'LB', 'RB', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+
+function buildExtraPlayers(): DraftPlayer[] {
+  const out: DraftPlayer[] = [];
+  const usedNames = new Set(BASE_DRAFT_PLAYERS.map((p) => p.name.toLowerCase()));
+
+  // 100 real legends & current stars
+  EXTRA_REAL_SPECS.forEach(([name, rating, position], i) => {
+    const key = name.toLowerCase();
+    if (!usedNames.has(key)) {
+      usedNames.add(key);
+      out.push({ id: `xr-${i + 1}`, name, rating, position, group: 'real' });
+    }
+  });
+
+  // 50 fun weird & gaming players
+  EXTRA_WEIRD_SPECS.forEach(([name, rating, position], i) => {
+    const key = name.toLowerCase();
+    if (!usedNames.has(key)) {
+      usedNames.add(key);
+      out.push({ id: `xw-${i + 1}`, name, rating, position, group: 'weird' });
+    }
+  });
+
+  // Remaining English players to add exactly 250 new expansion entries total
+  let idx = 0;
+  while (out.length < 250) {
+    const f = EXTRA_ENGLISH_FIRST[idx % EXTRA_ENGLISH_FIRST.length];
+    const l = EXTRA_ENGLISH_LAST[Math.floor(idx / EXTRA_ENGLISH_FIRST.length + idx * 7) % EXTRA_ENGLISH_LAST.length];
+    const candidate = `${f} ${l}`;
+    idx++;
+    if (usedNames.has(candidate.toLowerCase())) continue;
+    usedNames.add(candidate.toLowerCase());
+    const pos = ALL_DRAFT_POS[out.length % ALL_DRAFT_POS.length];
+    const rating = 61 + ((out.length * 13 + idx * 5) % 28); // 61..88 varied ratings
+    out.push({ id: `xe-${out.length + 1}`, name: candidate, rating, position: pos, group: 'english' });
+  }
+
+  return out;
+}
+
+export const DRAFT_PLAYERS: DraftPlayer[] = [...BASE_DRAFT_PLAYERS, ...buildExtraPlayers()];
+
 export function getCardTier(rating: number): DraftCardTier {
-  if (rating >= 98) return 'mythic';
+  if (rating >= 99) return 'mythic';
+  if (rating >= 97) return 'blue';
   if (rating >= 92) return 'legend';
   if (rating >= 86) return 'special';
   if (rating >= 78) return 'gold';
@@ -418,6 +526,18 @@ export const TIER_STYLES: Record<DraftCardTier, TierStyle> = {
     kitAccent: '#fef08a',
     badgeBg: 'bg-amber-400 text-neutral-950',
     glow: 'shadow-[0_0_24px_rgba(251,191,36,0.45)]',
+  },
+  blue: {
+    labelEn: 'Blue 97-98',
+    labelAr: 'زرقاء 97-98',
+    cardBg: 'bg-gradient-to-br from-blue-950 via-sky-700 to-indigo-950',
+    border: 'border-sky-300',
+    text: 'text-sky-100',
+    subText: 'text-sky-200/85',
+    kitPrimary: '#0284c7',
+    kitAccent: '#bae6fd',
+    badgeBg: 'bg-sky-400 text-slate-950',
+    glow: 'shadow-[0_0_22px_rgba(56,189,248,0.5)]',
   },
   legend: {
     labelEn: 'Legend',

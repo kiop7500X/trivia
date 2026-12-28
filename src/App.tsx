@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ChessGameView } from './components/ChessGameView';
 import { FootballDraftView } from './components/FootballDraftView';
 import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
@@ -12,6 +13,7 @@ import { RecordsView } from './components/RecordsView';
 import { ResultsView } from './components/ResultsView';
 import { ReviewView } from './components/ReviewView';
 import { ShooterGameView } from './components/ShooterGameView';
+import { SupermarketGameView } from './components/SupermarketGameView';
 import { TopBar } from './components/TopBar';
 import { GAMES } from './data/games';
 import { loadKrillionBests, saveKrillionBest } from './data/krillion';
@@ -254,6 +256,18 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, [soundEnabled]);
 
+  const handleOpenChess = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('CHESS');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [soundEnabled]);
+
+  const handleOpenSupermarket = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('SUPERMARKET');
+    window.scrollTo({ top: 0 });
+  }, [soundEnabled]);
+
   const handleRecordKrillionBest = useCallback((gameId: string, depth: number) => {
     const saved = saveKrillionBest(gameId, depth);
     setKrillionBests(saved.bests);
@@ -368,6 +382,17 @@ export default function App() {
     );
   }
 
+  if (view === 'SUPERMARKET') {
+    return (
+      <SupermarketGameView
+        lang={lang}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={navigateHome}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0C0F14] dark:text-[#F1F5F9]">
       <TopBar
@@ -401,7 +426,18 @@ export default function App() {
             onOpenShooter={handleOpenShooter}
             onOpenParkour={handleOpenParkour}
             onOpenHorror={handleOpenHorror}
+            onOpenChess={handleOpenChess}
+            onOpenSupermarket={handleOpenSupermarket}
             onOpenRecords={navigateRecords}
+          />
+        )}
+
+        {view === 'CHESS' && (
+          <ChessGameView
+            lang={lang}
+            soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+            onBackHome={navigateHome}
           />
         )}
 

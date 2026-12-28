@@ -58,20 +58,84 @@ interface SavedProgress {
   clearedStages: number[];
   bestScore: number;
   totalKills: number;
+  lastStage?: number;
+  ownedWeapons?: WeaponId[];
+  weaponLevels?: Partial<Record<WeaponId, number>>;
 }
 
 const STORAGE_KEY = 'saha_alasila_parkour_v1';
+
+const STAGE_AUTO_UNLOCKS: Array<{ stage: number; weapon: WeaponId }> = [
+  { stage: 1, weapon: 'blade' },
+  { stage: 3, weapon: 'axe' },
+  { stage: 6, weapon: 'spear' },
+  { stage: 10, weapon: 'bow' },
+  { stage: 15, weapon: 'blaster' },
+  { stage: 22, weapon: 'hammer' },
+];
+
+function getWeaponLevel(id: WeaponId, levels: Partial<Record<WeaponId, number>>): number {
+  return Math.max(1, Math.floor(Number(levels[id]) || 1));
+}
+
+function getWeaponDmg(id: WeaponId, levels: Partial<Record<WeaponId, number>>): number {
+  const lvl = getWeaponLevel(id, levels);
+  return Math.round(WEAPONS[id].damage * (1 + (lvl - 1) * 0.95));
+}
+
+function getStageUnlockedWeapons(stageReached: number): WeaponId[] {
+  return STAGE_AUTO_UNLOCKS.filter((u) => stageReached >= u.stage).map((u) => u.weapon);
+}
+
+function sanitizeWeaponList(list: unknown): WeaponId[] {
+  const set = new Set<WeaponId>(['blade']);
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (typeof item === 'string' && WEAPON_ORDER.includes(item as WeaponId)) {
+        set.add(item as WeaponId);
+      }
+    }
+  }
+  return WEAPON_ORDER.filter((id) => set.has(id));
+}
+
+function sanitizeWeaponLevels(
+  raw: unknown,
+  owned: WeaponId[]
+): Partial<Record<WeaponId, number>> {
+  const out: Partial<Record<WeaponId, number>> = { blade: 1 };
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  for (const id of WEAPON_ORDER) {
+    const val = Math.floor(Number(src[id]) || 0);
+    if (val >= 1) {
+      out[id] = val;
+    } else if (owned.includes(id)) {
+      out[id] = 1;
+    }
+  }
+  return out;
+}
 
 function loadProgress(): SavedProgress {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedProgress>;
+      const highestUnlocked = Math.max(1, Math.min(TOTAL_PARKOUR_STAGES, Number(parsed.highestUnlocked) || 1));
+      const rawLast = Number(parsed.lastStage) || highestUnlocked;
+      const mergedOwned = sanitizeWeaponList([
+        ...(Array.isArray(parsed.ownedWeapons) ? parsed.ownedWeapons : []),
+        ...getStageUnlockedWeapons(highestUnlocked),
+      ]);
+      const weaponLevels = sanitizeWeaponLevels(parsed.weaponLevels, mergedOwned);
       return {
-        highestUnlocked: Math.max(1, Math.min(TOTAL_PARKOUR_STAGES, Number(parsed.highestUnlocked) || 1)),
+        highestUnlocked,
         clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages.filter((n) => typeof n === 'number') : [],
         bestScore: Number(parsed.bestScore) || 0,
         totalKills: Number(parsed.totalKills) || 0,
+        lastStage: Math.max(1, Math.min(highestUnlocked, rawLast)),
+        ownedWeapons: mergedOwned,
+        weaponLevels,
       };
     }
   } catch {
@@ -82,6 +146,9 @@ function loadProgress(): SavedProgress {
     clearedStages: [],
     bestScore: 0,
     totalKills: 0,
+    lastStage: 1,
+    ownedWeapons: ['blade'],
+    weaponLevels: { blade: 1 },
   };
 }
 
@@ -222,7 +289,10 @@ export function ParkourGameView({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [progress, setProgress] = useState<SavedProgress>(() => loadProgress());
-  const [stageNum, setStageNum] = useState<number>(() => Math.min(TOTAL_PARKOUR_STAGES, loadProgress().highestUnlocked));
+  const [stageNum, setStageNum] = useState<number>(() => {
+    const p = loadProgress();
+    return Math.min(TOTAL_PARKOUR_STAGES, p.lastStage ?? p.highestUnlocked);
+  });
   const [screen, setScreen] = useState<'MENU' | 'PLAYING' | 'STAGE_CLEAR' | 'DEAD' | 'BOSS_VICTORY'>('MENU');
   const [stageSelectOpen, setStageSelectOpen] = useState(false);
 
@@ -234,7 +304,10 @@ export function ParkourGameView({
   const [hudBossName, setHudBossName] = useState(DEFAULT_BOSS_CONFIG.name);
   const [hudBossVisible, setHudBossVisible] = useState(false);
   const [hudAttackReady, setHudAttackReady] = useState(true);
-  const [hudOwnedWeapons, setHudOwnedWeapons] = useState<WeaponId[]>(['blade']);
+  const [hudOwnedWeapons, setHudOwnedWeapons] = useState<WeaponId[]>(() => loadProgress().ownedWeapons ?? ['blade']);
+  const [hudWeaponLevels, setHudWeaponLevels] = useState<Partial<Record<WeaponId, number>>>(
+    () => loadProgress().weaponLevels ?? { blade: 1 }
+  );
   const [hudEquipped, setHudEquipped] = useState<WeaponId>('blade');
   const [hudCheckpointActive, setHudCheckpointActive] = useState(false);
   const [hudGuardianAlive, setHudGuardianAlive] = useState(false);
@@ -290,6 +363,7 @@ export function ParkourGameView({
       checkpointY: number;
       hasCheckpoint: boolean;
       ownedWeapons: WeaponId[];
+      weaponLevels: Partial<Record<WeaponId, number>>;
       equippedWeapon: WeaponId;
       anim: number;
     };
@@ -405,14 +479,25 @@ export function ParkourGameView({
       anim: 0,
     };
 
+    const saved = loadProgress();
+    const maxStageReached = Math.max(saved.highestUnlocked, num);
     const prevScore = keepRunState && simRef.current ? simRef.current.score : 0;
     const prevKills = keepRunState && simRef.current ? simRef.current.kills : 0;
-    const prevOwned: WeaponId[] =
-      keepRunState && simRef.current ? [...simRef.current.player.ownedWeapons] : ['blade'];
+    const prevOwned: WeaponId[] = sanitizeWeaponList([
+      ...(saved.ownedWeapons ?? []),
+      ...getStageUnlockedWeapons(maxStageReached),
+      ...(keepRunState && simRef.current ? simRef.current.player.ownedWeapons : []),
+    ]);
+    const prevLevels: Partial<Record<WeaponId, number>> = sanitizeWeaponLevels(
+      keepRunState && simRef.current
+        ? { ...(saved.weaponLevels ?? {}), ...simRef.current.player.weaponLevels }
+        : saved.weaponLevels,
+      prevOwned
+    );
     const prevEquipped: WeaponId =
       keepRunState && simRef.current && prevOwned.includes(simRef.current.player.equippedWeapon)
         ? simRef.current.player.equippedWeapon
-        : 'blade';
+        : prevOwned[prevOwned.length - 1] ?? 'blade';
 
     const ambient = Array.from({ length: 34 }, () => ({
       x: Math.random() * Math.max(1400, stage.length),
@@ -455,6 +540,7 @@ export function ParkourGameView({
         checkpointY: stage.spawnY,
         hasCheckpoint: false,
         ownedWeapons: prevOwned,
+        weaponLevels: prevLevels,
         equippedWeapon: prevEquipped,
         anim: 0,
       },
@@ -469,6 +555,17 @@ export function ParkourGameView({
     };
 
     setStageNum(num);
+    setProgress((prev) => {
+      const next: SavedProgress = {
+        ...prev,
+        lastStage: num,
+        highestUnlocked: Math.max(prev.highestUnlocked, num),
+        ownedWeapons: prevOwned,
+        weaponLevels: prevLevels,
+      };
+      saveProgress(next);
+      return next;
+    });
     setHudHp(100);
     setHudScore(prevScore);
     setHudKills(prevKills);
@@ -478,6 +575,7 @@ export function ParkourGameView({
     setHudBossName(cfg.name);
     setHudAttackReady(true);
     setHudOwnedWeapons(prevOwned);
+    setHudWeaponLevels({ ...prevLevels });
     setHudEquipped(prevEquipped);
     setHudCheckpointActive(false);
     setHudGuardianAlive(Boolean(miniBoss));
@@ -521,7 +619,7 @@ export function ParkourGameView({
         if (e.key === 'Enter' && screenRef.current === 'STAGE_CLEAR') {
           startStage(Math.min(TOTAL_PARKOUR_STAGES, stageNum + 1), true);
         } else if (e.key === 'Enter' && screenRef.current === 'DEAD') {
-          startStage(1, false);
+          startStage(stageNum, false);
         }
         return;
       }
@@ -619,10 +717,19 @@ export function ParkourGameView({
       setHudHp(0);
       sim.shake = 0.3;
       if (soundRef.current) playWrongSound();
+      // Keep ALL unlocked/cleared stages AND unlocked weapons saved,
+      // but reset ONLY weapon levels back to Level 1 on death.
+      const resetLevels: Partial<Record<WeaponId, number>> = { blade: 1 };
+      for (const wId of sim.player.ownedWeapons) {
+        resetLevels[wId] = 1;
+      }
+      sim.player.weaponLevels = resetLevels;
+      setHudWeaponLevels({ ...resetLevels });
       persistUpdate((prev) => ({
         ...prev,
-        highestUnlocked: 1,
-        clearedStages: [],
+        lastStage: sim.stage.stageNumber,
+        highestUnlocked: Math.max(prev.highestUnlocked, sim.stage.stageNumber),
+        weaponLevels: resetLevels,
       }));
       setScreen('DEAD');
     };
@@ -860,6 +967,7 @@ export function ParkourGameView({
         if (inp.attackQueued > 0 && p.attackCd <= 0) {
           inp.attackQueued = 0;
           const wpn = WEAPONS[p.equippedWeapon];
+          const wpnDamage = getWeaponDmg(wpn.id, p.weaponLevels);
           p.attackWeapon = wpn.id;
           p.attackTimer = wpn.kind === 'ranged' ? 0.16 : 0.24;
           p.attackCd = wpn.cooldown;
@@ -877,7 +985,7 @@ export function ParkourGameView({
               color: wpn.color,
               life: 1.0,
               fromPlayer: true,
-              damage: wpn.damage,
+              damage: wpnDamage,
               isArrow: wpn.id === 'bow',
             });
             spawnBurst(p.x + p.w / 2 + p.facing * 20, p.y + p.h * 0.45, wpn.glow, 6, 90);
@@ -893,13 +1001,13 @@ export function ParkourGameView({
             for (const m of sim.monsters) {
               if (!m.alive) continue;
               if (sx < m.x + m.w && sx + sw > m.x && sy < m.y + m.h && sy + sh > m.y) {
-                damageMonster(m, wpn.damage, p.facing, wpn.glow);
+                damageMonster(m, wpnDamage, p.facing, wpn.glow);
               }
             }
 
             const b = sim.boss;
             if (b.active && sx < b.x + b.w && sx + sw > b.x && sy < b.y + b.h && sy + sh > b.y) {
-              damageBoss(wpn.damage);
+              damageBoss(wpnDamage);
             }
 
             if (wpn.id === 'hammer') {
@@ -1061,25 +1169,57 @@ export function ParkourGameView({
           if (dist < 40) {
             wp.collected = true;
             const cfg = WEAPONS[wp.weaponId];
-            if (!p.ownedWeapons.includes(wp.weaponId)) {
+            const wName = langRef.current === 'ar' ? cfg.nameAr : cfg.nameEn;
+            const isDuplicate = p.ownedWeapons.includes(wp.weaponId);
+            if (!isDuplicate) {
               p.ownedWeapons.push(wp.weaponId);
+              p.weaponLevels[wp.weaponId] = 1;
               setHudOwnedWeapons([...p.ownedWeapons]);
+            } else {
+              p.weaponLevels[wp.weaponId] = getWeaponLevel(wp.weaponId, p.weaponLevels) + 1;
             }
+            const newLvl = getWeaponLevel(wp.weaponId, p.weaponLevels);
+            const newDmg = getWeaponDmg(wp.weaponId, p.weaponLevels);
+            setHudWeaponLevels({ ...p.weaponLevels });
             p.equippedWeapon = wp.weaponId;
             setHudEquipped(wp.weaponId);
+            const ownedSnapshot = [...p.ownedWeapons];
+            const levelsSnapshot = { ...p.weaponLevels };
+            persistUpdate((prev) => ({
+              ...prev,
+              ownedWeapons: ownedSnapshot,
+              weaponLevels: levelsSnapshot,
+            }));
             p.hp = Math.min(p.maxHp, p.hp + 15);
-            sim.score += 25;
+            sim.score += isDuplicate ? 40 : 25;
             setHudScore(sim.score);
             if (soundRef.current) playCorrectSound();
-            spawnBurst(ox, oy, cfg.color, 20, 200);
-            sim.texts.push({
-              x: ox,
-              y: oy - 18,
-              vy: -58,
-              text: `${langRef.current === 'ar' ? cfg.nameAr : cfg.nameEn}! +15 HP`,
-              color: cfg.glow,
-              life: 1.4,
-            });
+            if (isDuplicate) {
+              sim.shake = Math.max(sim.shake, 0.12);
+              spawnBurst(ox, oy, '#facc15', 28, 250);
+              spawnBurst(ox, oy, cfg.glow, 16, 180);
+              sim.texts.push({
+                x: ox,
+                y: oy - 22,
+                vy: -64,
+                text:
+                  langRef.current === 'ar'
+                    ? `ترقية ${wName}! Lv.${newLvl} (ضرر ${newDmg})`
+                    : `${wName} UP! Lv.${newLvl} (${newDmg} DMG)`,
+                color: '#fde047',
+                life: 1.8,
+              });
+            } else {
+              spawnBurst(ox, oy, cfg.color, 20, 200);
+              sim.texts.push({
+                x: ox,
+                y: oy - 18,
+                vy: -58,
+                text: `${wName}! (${newDmg} ${langRef.current === 'ar' ? 'ضرر' : 'DMG'}) +15 HP`,
+                color: cfg.glow,
+                life: 1.5,
+              });
+            }
           }
         }
 
@@ -2101,6 +2241,8 @@ export function ParkourGameView({
     []
   );
   const equippedCfg = WEAPONS[hudEquipped];
+  const equippedLvl = getWeaponLevel(hudEquipped, hudWeaponLevels);
+  const equippedDmg = getWeaponDmg(hudEquipped, hudWeaponLevels);
 
   return (
     <div className="relative flex h-[calc(100vh-4rem)] min-h-[580px] w-full flex-col overflow-hidden bg-slate-950 select-none">
@@ -2278,13 +2420,15 @@ export function ParkourGameView({
                   const cfg = WEAPONS[wId];
                   const owned = hudOwnedWeapons.includes(wId);
                   const active = hudEquipped === wId;
+                  const lvl = getWeaponLevel(wId, hudWeaponLevels);
+                  const effDmg = getWeaponDmg(wId, hudWeaponLevels);
                   return (
                     <button
                       key={wId}
                       type="button"
                       disabled={!owned}
                       onClick={() => equipWeapon(wId)}
-                      title={`${cfg.slotKey}: ${isAr ? cfg.nameAr : cfg.nameEn} (${cfg.damage} DMG)`}
+                      title={`${cfg.slotKey}: ${isAr ? cfg.nameAr : cfg.nameEn} Lv.${lvl} (${effDmg} DMG)`}
                       className={`relative flex h-10 w-10 items-center justify-center rounded-lg border transition-all ${
                         active
                           ? 'border-amber-400 bg-amber-500/30 text-white scale-105 cursor-pointer'
@@ -2297,14 +2441,19 @@ export function ParkourGameView({
                       <span className="absolute right-0.5 top-0 font-mono text-[8px] opacity-75">
                         {cfg.slotKey}
                       </span>
+                      {owned && lvl >= 2 && (
+                        <span className="absolute -bottom-1 left-0.5 rounded bg-amber-400 px-1 font-mono text-[8px] font-black leading-tight text-slate-950 shadow">
+                          Lv.{lvl}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
               <span className="rounded bg-slate-950/70 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
                 {isAr
-                  ? `السلاح: ${equippedCfg.nameAr} (${equippedCfg.damage} ضرر) · J/ضغط للهجوم · 1–6 للتبديل`
-                  : `${equippedCfg.nameEn} (${equippedCfg.damage} DMG) · J/Click Attack · 1–6 Switch`}
+                  ? `السلاح: ${equippedCfg.nameAr} Lv.${equippedLvl} (${equippedDmg} ضرر) · J/ضغط للهجوم · 1–6 للتبديل`
+                  : `${equippedCfg.nameEn} Lv.${equippedLvl} (${equippedDmg} DMG) · J/Click Attack · 1–6 Switch`}
               </span>
             </div>
 
@@ -2402,8 +2551,8 @@ export function ParkourGameView({
                   </h2>
                   <p className="text-xs text-slate-400">
                     {isAr
-                      ? 'لازم تلعب بالترتيب من 1 إلى 50! مراحل البوس (10، 20، 30، 40، 50) باللون البنفسجي — وإذا طحت بدون نقطة حفظ تعيد من المرحلة 1!'
-                      : 'Strict sequential play 1→50! Purple locked stages (10, 20, 30, 40, 50) are Bosses. Falling without a checkpoint resets you to Stage 1!'}
+                      ? 'لازم تلعب بالترتيب من 1 إلى 50! كل مراحل تقدّمك محفوظة تلقائياً — وإذا مت تعيد من بداية نفس المرحلة.'
+                      : 'Sequential stages 1→50! All unlocked stages stay saved automatically — dying restarts the current stage.'}
                   </p>
                 </div>
                 <button
@@ -2545,20 +2694,20 @@ export function ParkourGameView({
               </h2>
               <p className="mt-2 text-sm text-rose-200/90">
                 {isAr
-                  ? 'انغلقت كل المراحل — ارجع وأعد التحدي من المرحلة 1!'
-                  : 'All stages locked again — restart your run from Stage 1!'}
+                  ? `كل مراحلك وأسلحتك محفوظة! لكن مستوى الأسلحة فقط رجع إلى Lv.1. أعد من بداية المرحلة ${stageNum}.`
+                  : `All stages & unlocked weapons are saved! Only weapon levels reset to Lv.1. Restart from Stage ${stageNum}.`}
               </p>
               <p className="mt-2 font-mono text-xs text-slate-300 tabular-nums">
-                {isAr ? `وصلت للمرحلة ${stageNum} · النقاط: ${hudScore}` : `Reached Stage ${stageNum} · Score: ${hudScore}`}
+                {isAr ? `المرحلة الحالية: ${stageNum} · النقاط: ${hudScore}` : `Current Stage: ${stageNum} · Score: ${hudScore}`}
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={() => startStage(1, false)}
+                  onClick={() => startStage(stageNum, false)}
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-amber-500 px-7 py-2.5 text-sm font-black text-slate-950 hover:bg-amber-400 cursor-pointer"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  <span>{isAr ? 'أعد من البداية (المرحلة 1)' : 'Restart from Stage 1'}</span>
+                  <span>{isAr ? `أعد المرحلة ${stageNum}` : `Retry Stage ${stageNum}`}</span>
                 </button>
               </div>
             </div>
