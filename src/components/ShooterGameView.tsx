@@ -4,9 +4,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   Crosshair,
   Flame,
   Grid2x2,
+  MapPin,
+  MoreVertical,
   Plane,
   RotateCcw,
   Shield,
@@ -20,6 +23,15 @@ import {
 } from 'lucide-react';
 import { BattleRoyaleView } from './shooter/BattleRoyaleView';
 import { LowHealthBloodOverlay } from './shooter/LowHealthBloodOverlay';
+import {
+  SHOOTER_MAPS,
+  SHOOTER_MAP_BY_ID,
+  buildJumpPadMesh,
+  loadShooterMap,
+  saveShooterMap,
+  type BuiltJumpPad,
+  type ShooterMapId,
+} from './shooter/shooterMaps';
 import type { Language, ShooterMode, ShooterWeaponId } from '../types';
 import {
   playEmptyClick,
@@ -27,6 +39,7 @@ import {
   playGrenadeThrowSound,
   playGunshot,
   playHitmarkerSound,
+  playJumpPadSound,
   playKillSound,
   playLevelUpSound,
   playPlayerHurtSound,
@@ -49,7 +62,10 @@ import {
   terrainHeightAt,
 } from './shooter/shooterTerrain';
 import {
+  ALL_WEAPONS,
+  ALL_WEAPON_IDS,
   DEFAULT_QUICK_SLOTS,
+  SECRET_WEAPONS,
   WEAPONS_25,
   WEAPON_BY_ID,
   WEAPON_IDS,
@@ -215,6 +231,8 @@ function ArenaShooterView({
   const mountRef = useRef<HTMLDivElement | null>(null);
 
   const [mode, setMode] = useState<ShooterMode>('standard');
+  const [selectedMapId, setSelectedMapId] = useState<ShooterMapId>(() => loadShooterMap());
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
   const [gameState, setGameState] = useState<'MENU' | 'PLAYING' | 'DEAD' | 'VICTORY'>('MENU');
   const [pointerLocked, setPointerLocked] = useState(false);
   const [activeWeapon, setActiveWeapon] = useState<ShooterWeaponId>('m4a1');
@@ -235,6 +253,7 @@ function ArenaShooterView({
   const [ggBanner, setGgBanner] = useState<string | null>(null);
   const [victorySec, setVictorySec] = useState(0);
   const [armoryOpen, setArmoryOpen] = useState(false);
+  const [secretMenuOpen, setSecretMenuOpen] = useState(false);
   const [isAds, setIsAds] = useState(false);
   const [sniperZoomHigh, setSniperZoomHigh] = useState(false);
   const [isSliding, setIsSliding] = useState(false);
@@ -253,13 +272,17 @@ function ArenaShooterView({
   modeRef.current = mode;
   const stateRef = useRef(gameState);
   stateRef.current = gameState;
-  const armoryOpenRef = useRef(armoryOpen);
-  armoryOpenRef.current = armoryOpen;
+  const armoryOpenRef = useRef(armoryOpen || secretMenuOpen);
+  armoryOpenRef.current = armoryOpen || secretMenuOpen;
+  const secretMenuOpenRef = useRef(secretMenuOpen);
+  secretMenuOpenRef.current = secretMenuOpen;
 
   const actionsRef = useRef<{
     startPlay: (chosenMode: ShooterMode) => void;
     respawnPlayer: () => void;
     selectWeapon: (w: ShooterWeaponId) => void;
+    selectSecretWeapon: (w: ShooterWeaponId) => void;
+    toggleSecretMenu: () => void;
     triggerReload: () => void;
     triggerSlide: () => void;
     toggleAds: () => void;
@@ -270,6 +293,8 @@ function ArenaShooterView({
     startPlay: () => {},
     respawnPlayer: () => {},
     selectWeapon: () => {},
+    selectSecretWeapon: () => {},
+    toggleSecretMenu: () => {},
     triggerReload: () => {},
     triggerSlide: () => {},
     toggleAds: () => {},
@@ -325,10 +350,17 @@ function ArenaShooterView({
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const textures = createArenaTextures(maxAniso);
 
-    // Golden-hour sky dome
+    const mapTheme = SHOOTER_MAP_BY_ID[selectedMapId];
+
+    // Themed sky dome
     const skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(280, 24, 16),
-      new THREE.MeshBasicMaterial({ map: textures.skyMap, side: THREE.BackSide, fog: false })
+      new THREE.MeshBasicMaterial({
+        map: selectedMapId === 'desert_canyon' ? textures.skyMap : undefined,
+        color: selectedMapId === 'desert_canyon' ? 0xffffff : mapTheme.skyHex,
+        side: THREE.BackSide,
+        fog: false,
+      })
     );
     scene.add(skyDome);
 
@@ -375,20 +407,21 @@ function ArenaShooterView({
     const dustPoints = new THREE.Points(
       dustGeo,
       new THREE.PointsMaterial({
-        color: 0xffe8c2,
+        color: mapTheme.dustHex,
         size: 0.22,
         transparent: true,
-        opacity: 0.55,
+        opacity: mapTheme.isNight ? 0.72 : 0.48,
         depthWrite: false,
       })
     );
     scene.add(dustPoints);
 
-    // Materials with vertexColors enabled on terrain for elevation shading
+    // Materials tinted per selected map theme with vertexColors enabled for elevation shading
     const outerGroundMat = new THREE.MeshStandardMaterial({
-      map: textures.outerSandMap,
-      roughness: 0.96,
-      metalness: 0.02,
+      color: mapTheme.outerTint,
+      map: selectedMapId === 'desert_canyon' ? textures.outerSandMap : undefined,
+      roughness: selectedMapId === 'ice_citadel' ? 0.55 : 0.94,
+      metalness: selectedMapId === 'cyber_neon' ? 0.22 : 0.02,
       vertexColors: true,
     });
     // Reset ground texture repeat to (1,1) because buildOrganicArenaGround generates world-meter UVs
@@ -396,9 +429,10 @@ function ArenaShooterView({
     textures.groundMap.needsUpdate = true;
 
     const courtyardMat = new THREE.MeshStandardMaterial({
-      map: textures.groundMap,
-      roughness: 0.9,
-      metalness: 0.04,
+      color: mapTheme.groundTint,
+      map: selectedMapId === 'desert_canyon' ? textures.groundMap : undefined,
+      roughness: selectedMapId === 'ice_citadel' ? 0.42 : 0.88,
+      metalness: selectedMapId === 'cyber_neon' ? 0.25 : 0.04,
       vertexColors: true,
     });
     const concreteWallMat = new THREE.MeshStandardMaterial({
@@ -705,9 +739,184 @@ function ArenaShooterView({
       scene.add(bulb);
     }
 
-    // Pre-build ALL 25 composite weapon viewmodels attached to camera
+    // ── Non-Square Angled Town Square Plaza + Diagonal Winding Roads + Themed Landmarks ──
+    const plazaY = terrainHeightAt(0, 0);
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: mapTheme.roadHex,
+      roughness: mapTheme.isNight ? 0.55 : 0.88,
+      metalness: mapTheme.isNight ? 0.28 : 0.05,
+    });
+    const plazaMat = new THREE.MeshStandardMaterial({
+      color: mapTheme.plazaHex,
+      roughness: selectedMapId === 'ice_citadel' ? 0.32 : 0.78,
+      metalness: selectedMapId === 'ice_citadel' ? 0.22 : 0.06,
+    });
+    const accentGlowMat = new THREE.MeshBasicMaterial({ color: mapTheme.accentHex });
+
+    // Central octagonal Town Square Plaza disc & glowing accent trim ring
+    const plazaDisc = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 14.5, 0.32, 8), plazaMat);
+    plazaDisc.position.set(0, plazaY - 0.12, 0);
+    plazaDisc.rotation.y = Math.PI / 8;
+    plazaDisc.receiveShadow = true;
+    scene.add(plazaDisc);
+
+    const plazaTrim = new THREE.Mesh(new THREE.TorusGeometry(13.4, 0.22, 8, 8), accentGlowMat);
+    plazaTrim.rotation.x = Math.PI / 2;
+    plazaTrim.rotation.z = Math.PI / 8;
+    plazaTrim.position.set(0, plazaY + 0.08, 0);
+    scene.add(plazaTrim);
+
+    // Centerpiece Town Square Monument / Fountain
+    const monBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.2, 3.6, 0.85, 8),
+      new THREE.MeshStandardMaterial({ color: mapTheme.buildingPalette[0], roughness: 0.7 })
+    );
+    monBase.position.set(0, plazaY + 0.42, 0);
+    monBase.receiveShadow = true;
+    scene.add(monBase);
+    const monWater = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.6, 2.6, 0.16, 16),
+      new THREE.MeshBasicMaterial({ color: mapTheme.accentHex, transparent: true, opacity: 0.75 })
+    );
+    monWater.position.set(0, plazaY + 0.82, 0);
+    scene.add(monWater);
+    const monSpire = new THREE.Mesh(
+      new THREE.ConeGeometry(0.9, 4.4, 6),
+      new THREE.MeshStandardMaterial({
+        color: mapTheme.accentHex,
+        emissive: mapTheme.isNight ? mapTheme.accentHex : 0x000000,
+        emissiveIntensity: mapTheme.isNight ? 0.9 : 0,
+        roughness: 0.25,
+        metalness: 0.55,
+      })
+    );
+    monSpire.position.set(0, plazaY + 3.0, 0);
+    scene.add(monSpire);
+
+    // 4 Diagonal Winding Roads leading straight into the Town Square Plaza (non-square layout!)
+    const roadAngles = [0.48, 2.02, 3.62, 5.18];
+    for (const rAng of roadAngles) {
+      for (let seg = 0; seg < 6; seg++) {
+        const dist = 16 + seg * 7.5;
+        const bend = Math.sin(seg * 0.65) * 0.14;
+        const ang = rAng + bend;
+        const rx = Math.cos(ang) * dist;
+        const rz = Math.sin(ang) * dist;
+        const ry = terrainHeightAt(rx, rz);
+        const roadTile = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.22, 8.4), roadMat);
+        roadTile.position.set(rx, ry + 0.04, rz);
+        roadTile.rotation.y = -ang + Math.PI / 2;
+        roadTile.receiveShadow = true;
+        scene.add(roadTile);
+      }
+    }
+
+    // Angled / Rotated City Buildings framing the winding roads & plaza (never a boxy grid!)
+    const angledBuildings: Array<[number, number, number, number, number, number]> = [
+      [-18, -28, 10, 9.5, 7, 0.45],
+      [18, -29, 9, 11.5, 8, -0.52],
+      [-31, -8, 8, 8.5, 11, 0.36],
+      [31, -7, 8.5, 10.5, 10, -0.4],
+      [-28, 19, 11, 9, 7.5, -0.62],
+      [28, 21, 10, 12, 7.5, 0.54],
+      [-10, 32, 9.5, 8, 7, 0.28],
+      [11, 33, 9, 10.5, 7.5, -0.34],
+    ];
+    angledBuildings.forEach(([bx, bz, bw, bh, bd, rotY], idx) => {
+      const bgy = terrainHeightAt(bx, bz);
+      const bMat = new THREE.MeshStandardMaterial({
+        color: mapTheme.buildingPalette[idx % mapTheme.buildingPalette.length],
+        roughness: selectedMapId === 'ice_citadel' ? 0.28 : mapTheme.isNight ? 0.45 : 0.78,
+        metalness: selectedMapId === 'ice_citadel' ? 0.25 : mapTheme.isNight ? 0.35 : 0.06,
+        transparent: selectedMapId === 'ice_citadel',
+        opacity: selectedMapId === 'ice_citadel' ? 0.92 : 1,
+      });
+      const bMesh = new THREE.Mesh(new THREE.BoxGeometry(bw, bh + 2, bd), bMat);
+      bMesh.position.set(bx, bgy + bh / 2 - 1, bz);
+      bMesh.rotation.y = rotY;
+      bMesh.castShadow = !isSoftwareGl;
+      bMesh.receiveShadow = true;
+      scene.add(bMesh);
+      occluders.push(bMesh);
+
+      if (mapTheme.isNight) {
+        const neonBand = new THREE.Mesh(
+          new THREE.BoxGeometry(bw + 0.25, 0.32, bd + 0.25),
+          accentGlowMat
+        );
+        neonBand.position.set(bx, bgy + bh - 0.6, bz);
+        neonBand.rotation.y = rotY;
+        scene.add(neonBand);
+      }
+    });
+
+    // Pine trees on Forest Fortress map & Ice Crystals on Ice Citadel
+    if (selectedMapId === 'forest_fortress') {
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1e5c31, roughness: 0.85, flatShading: true });
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 + 0.12;
+        const r = 44 + (i % 3) * 5;
+        const tx = Math.cos(a) * r;
+        const tz = Math.sin(a) * r;
+        const ty = terrainHeightAt(tx, tz);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 3.2, 6), trunkMat);
+        trunk.position.set(tx, ty + 1.4, tz);
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(2.6, 6.2, 7), foliageMat);
+        crown.position.set(tx, ty + 5.2, tz);
+        scene.add(trunk, crown);
+      }
+    } else if (selectedMapId === 'ice_citadel') {
+      const crystalMat = new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc,
+        roughness: 0.12,
+        metalness: 0.3,
+        transparent: true,
+        opacity: 0.78,
+      });
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const r = 42 + (i % 2) * 8;
+        const cx = Math.cos(a) * r;
+        const cz = Math.sin(a) * r;
+        const cy = terrainHeightAt(cx, cz);
+        const spire = new THREE.Mesh(new THREE.OctahedronGeometry(2.6 + (i % 3) * 1.1, 0), crystalMat);
+        spire.scale.set(0.75, 2.2, 0.75);
+        spire.position.set(cx, cy + 3.2, cz);
+        spire.rotation.set(0.12, a, -0.08);
+        scene.add(spire);
+      }
+    }
+
+    // ── 6 Glowing Animated Jump Pads across the Plaza & Winding Streets ──
+    const jumpPads: BuiltJumpPad[] = [];
+    const jumpPadSpots: Array<[number, number, number]> = [
+      [0, -19, 17.8],
+      [0, 19, 17.8],
+      [-21, -4, 18.2],
+      [21, 4, 18.2],
+      [-31, 27, 19.5],
+      [31, -27, 19.5],
+    ];
+    for (const [px, pz, boost] of jumpPadSpots) {
+      const py = terrainHeightAt(px, pz);
+      const built = buildJumpPadMesh(mapTheme.jumpPadHex);
+      built.group.position.set(px, py + 0.04, pz);
+      scene.add(built.group);
+      jumpPads.push({
+        ...built,
+        x: px,
+        y: py,
+        z: pz,
+        radius: 2.15,
+        boost,
+        cooldown: 0,
+      });
+    }
+
+    // Pre-build ALL composite weapon viewmodels (25 standard + hidden vault) attached to camera
     const viewModels = {} as Record<ShooterWeaponId, BuiltViewModel>;
-    for (const spec of WEAPONS_25) {
+    for (const spec of ALL_WEAPONS) {
       const vm = buildWeaponViewModel(spec, false);
       vm.group.visible = spec.id === 'm4a1';
       camera.add(vm.group);
@@ -1019,7 +1228,7 @@ function ArenaShooterView({
     };
 
     const applyWeaponVisibility = (next: ShooterWeaponId) => {
-      for (const id of WEAPON_IDS) {
+      for (const id of ALL_WEAPON_IDS) {
         viewModels[id].group.visible = id === next;
       }
     };
@@ -1045,19 +1254,26 @@ function ArenaShooterView({
 
     const applyLightingForMode = (m: ShooterMode) => {
       if (m === 'hardcore') {
-        scene.fog = new THREE.Fog(0x7c6854, 42, 195);
-        scene.background = new THREE.Color(0x7c6854);
-        sun.intensity = 1.65;
-        hemi.intensity = 0.7;
-        renderer.toneMappingExposure = 0.94;
+        scene.fog = new THREE.Fog(mapTheme.fogHex, Math.max(28, mapTheme.fogNear - 14), mapTheme.fogFar - 45);
+        scene.background = new THREE.Color(mapTheme.skyHex);
+        sun.color.setHex(mapTheme.sunHex);
+        sun.intensity = mapTheme.sunIntensity * 0.82;
+        hemi.color.setHex(mapTheme.hemiSky);
+        hemi.groundColor.setHex(mapTheme.hemiGround);
+        hemi.intensity = mapTheme.hemiIntensity * 0.8;
+        renderer.toneMappingExposure = mapTheme.exposure * 0.92;
       } else {
-        scene.fog = new THREE.Fog(0xb4997a, 54, 245);
-        scene.background = new THREE.Color(0xb4997a);
-        sun.intensity = 2.05;
-        hemi.intensity = 0.92;
-        renderer.toneMappingExposure = 1.05;
+        scene.fog = new THREE.Fog(mapTheme.fogHex, mapTheme.fogNear, mapTheme.fogFar);
+        scene.background = new THREE.Color(mapTheme.skyHex);
+        sun.color.setHex(mapTheme.sunHex);
+        sun.intensity = mapTheme.sunIntensity;
+        hemi.color.setHex(mapTheme.hemiSky);
+        hemi.groundColor.setHex(mapTheme.hemiGround);
+        hemi.intensity = mapTheme.hemiIntensity;
+        renderer.toneMappingExposure = mapTheme.exposure;
       }
     };
+    applyLightingForMode(modeRef.current);
 
     const triggerSlide = () => {
       if (stateRef.current !== 'PLAYING' || armoryOpenRef.current) return;
@@ -1100,7 +1316,24 @@ function ArenaShooterView({
       if (stateRef.current !== 'PLAYING' || modeRef.current === 'gungame') return;
       const next = !armoryOpenRef.current;
       armoryOpenRef.current = next;
+      secretMenuOpenRef.current = false;
+      setSecretMenuOpen(false);
       setArmoryOpen(next);
+      if (next) {
+        firing = false;
+        adsActive = false;
+        setIsAds(false);
+        document.exitPointerLock?.();
+      }
+    };
+
+    const toggleSecretMenu = () => {
+      if (stateRef.current !== 'PLAYING') return;
+      const next = !secretMenuOpenRef.current;
+      secretMenuOpenRef.current = next;
+      armoryOpenRef.current = next;
+      setArmoryOpen(false);
+      setSecretMenuOpen(next);
       if (next) {
         firing = false;
         adsActive = false;
@@ -1642,10 +1875,21 @@ function ArenaShooterView({
         selectWeapon(w, false);
         if (armoryOpenRef.current) {
           armoryOpenRef.current = false;
+          secretMenuOpenRef.current = false;
           setArmoryOpen(false);
+          setSecretMenuOpen(false);
           requestLock();
         }
       },
+      selectSecretWeapon: (w: ShooterWeaponId) => {
+        selectWeapon(w, true);
+        secretMenuOpenRef.current = false;
+        armoryOpenRef.current = false;
+        setSecretMenuOpen(false);
+        setArmoryOpen(false);
+        requestLock();
+      },
+      toggleSecretMenu,
       triggerReload,
       triggerSlide,
       toggleAds,
@@ -1728,8 +1972,17 @@ function ArenaShooterView({
       }
       keys[e.code] = true;
       if (stateRef.current !== 'PLAYING') return;
+      if (e.code === 'Backspace') {
+        e.preventDefault();
+        toggleSecretMenu();
+        return;
+      }
       if (e.code === 'KeyB') {
         toggleArmory();
+        return;
+      }
+      if (secretMenuOpenRef.current) {
+        if (e.code === 'Escape') toggleSecretMenu();
         return;
       }
       if (armoryOpenRef.current) {
@@ -1947,6 +2200,28 @@ function ArenaShooterView({
           onGround = true;
         }
         resolveHorizontalCollision(playerPos, PLAYER_RADIUS, playerPos.y - currentEyeHeight);
+
+        // Animated Jump Pads: step on one to soar high across the plaza!
+        const secNow = now * 0.001;
+        for (const pad of jumpPads) {
+          if (pad.cooldown > 0) pad.cooldown = Math.max(0, pad.cooldown - dt);
+          pad.ring.scale.setScalar(1 + Math.sin(secNow * 4.5) * 0.08);
+          pad.chevron.position.y = 0.75 + ((secNow * 1.6) % 0.95);
+          (pad.chevron.material as THREE.MeshBasicMaterial).opacity =
+            0.85 - ((secNow * 1.6) % 0.95) * 0.7;
+          const feetY = playerPos.y - currentEyeHeight;
+          if (
+            pad.cooldown <= 0 &&
+            Math.hypot(playerPos.x - pad.x, playerPos.z - pad.z) < pad.radius &&
+            Math.abs(feetY - pad.y) < 1.35
+          ) {
+            playerVel.y = pad.boost;
+            onGround = false;
+            screenShake = Math.max(screenShake, 0.2);
+            pad.cooldown = 0.45;
+            if (soundRef.current) playJumpPadSound();
+          }
+        }
 
         camera.position.copy(playerPos);
 
@@ -2434,7 +2709,7 @@ function ArenaShooterView({
         mount.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [selectedMapId]);
 
   const handleExit = useCallback(() => {
     document.exitPointerLock?.();
@@ -2885,8 +3160,65 @@ function ArenaShooterView({
         </div>
       )}
 
+      {/* Hidden Secret OP Arsenal Modal (opened via Backspace — intentionally no hint shown anywhere) */}
+      {secretMenuOpen && gameState === 'PLAYING' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+          <div className="w-full max-w-2xl rounded-2xl border-2 border-amber-400/70 bg-slate-900 p-5 text-white shadow-2xl shadow-amber-500/20">
+            <div className="mb-4 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  {isAr ? 'القائمة السرية' : 'SECRET VAULT'}
+                </p>
+                <h2 className="text-lg font-black text-white">
+                  {isAr ? 'الأسلحة الأسطورية' : 'Overpowered Arsenal'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => actionsRef.current.toggleSecretMenu()}
+                className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/5 hover:bg-white/15"
+                aria-label={isAr ? 'إغلاق' : 'Close'}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {SECRET_WEAPONS.map((w) => {
+                const selected = activeWeapon === w.id;
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => actionsRef.current.selectSecretWeapon(w.id)}
+                    className={`cursor-pointer rounded-xl border-2 p-4 text-start transition-all hover:scale-[1.02] ${
+                      selected
+                        ? 'border-amber-300 bg-gradient-to-br from-amber-500 to-yellow-600 text-slate-950 shadow-lg shadow-amber-500/30'
+                        : 'border-amber-400/35 bg-slate-950/90 text-white hover:border-amber-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-lg font-black tracking-tight">{w.nameEn}</span>
+                      <span
+                        className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-black uppercase ${
+                          selected ? 'bg-slate-950 text-amber-300' : 'bg-amber-400/20 text-amber-300'
+                        }`}
+                      >
+                        {w.archetype}
+                      </span>
+                    </div>
+                    <p className={`mt-2 font-mono text-xs font-bold ${selected ? 'text-slate-900' : 'text-emerald-300'}`}>
+                      DMG {w.damage} ×{w.pellets} · {w.magSize}rd · {w.fireRateMs}ms
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Subtle Pointer Unlock Hint */}
-      {gameState === 'PLAYING' && !pointerLocked && !armoryOpen && (
+      {gameState === 'PLAYING' && !pointerLocked && !armoryOpen && !secretMenuOpen && (
         <div className="pointer-events-none fixed left-1/2 top-20 z-20 -translate-x-1/2 rounded-lg border border-white/15 bg-slate-950/85 px-3.5 py-1.5 text-xs font-medium text-white">
           {isAr ? 'اضغط داخل الساحة لقفل الماوس والتصويب' : 'Click the arena to lock mouse aim'}
         </div>
@@ -2988,24 +3320,37 @@ function ArenaShooterView({
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  if (mode === 'battleroyale') {
-                    document.exitPointerLock?.();
-                    onLaunchBR();
-                  } else {
-                    actionsRef.current.startPlay(mode);
-                  }
-                }}
-                className={`min-h-[48px] rounded-xl px-8 py-3 text-base font-bold text-slate-950 transition-colors cursor-pointer ${
-                  mode === 'battleroyale' ? 'bg-sky-400 hover:bg-sky-300' : 'bg-amber-500 hover:bg-amber-400'
-                }`}
-              >
-                {mode === 'battleroyale'
-                  ? isAr ? 'اركب الباص الطائر (100 لاعب)' : 'Board Sky-Bus (100 Players)'
-                  : isAr ? 'ابدأ القتال الآن' : 'Deploy Now'}
-              </button>
+              <div className="flex items-stretch overflow-hidden rounded-xl shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mode === 'battleroyale') {
+                      document.exitPointerLock?.();
+                      onLaunchBR();
+                    } else {
+                      actionsRef.current.startPlay(mode);
+                    }
+                  }}
+                  className={`min-h-[48px] px-7 py-3 text-base font-bold text-slate-950 transition-colors cursor-pointer ${
+                    mode === 'battleroyale' ? 'bg-sky-400 hover:bg-sky-300' : 'bg-amber-500 hover:bg-amber-400'
+                  }`}
+                >
+                  {mode === 'battleroyale'
+                    ? isAr ? 'اركب الباص الطائر (100 لاعب)' : 'Board Sky-Bus (100 Players)'
+                    : isAr ? 'ابدأ اللعب الآن (Play)' : 'Play Now'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapPickerOpen(true)}
+                  aria-label={isAr ? 'اختيار الماب' : 'Choose Map'}
+                  title={isAr ? 'اضغط لاختيار الماب' : 'Choose Map'}
+                  className={`inline-flex min-h-[48px] w-12 items-center justify-center border-s border-slate-950/20 text-slate-950 transition-colors cursor-pointer ${
+                    mode === 'battleroyale' ? 'bg-sky-300 hover:bg-sky-200' : 'bg-amber-400 hover:bg-amber-300'
+                  }`}
+                >
+                  <MoreVertical className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={handleExit}
@@ -3013,6 +3358,96 @@ function ArenaShooterView({
               >
                 {isAr ? 'رجوع للموقع' : 'Back to Site'}
               </button>
+            </div>
+
+            {/* Active Map Indicator Pill */}
+            <button
+              type="button"
+              onClick={() => setMapPickerOpen(true)}
+              className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-bold text-slate-200 transition-colors hover:border-amber-400/50 hover:text-amber-300 cursor-pointer"
+            >
+              <MapPin className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              <span>
+                {isAr
+                  ? `الماب المختار: ${SHOOTER_MAP_BY_ID[selectedMapId].nameAr}`
+                  : `Map: ${SHOOTER_MAP_BY_ID[selectedMapId].nameEn}`}
+              </span>
+              <span className="text-[10px] text-slate-400">({isAr ? '⋮ للتغيير' : '⋮ change'})</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Three-Dots Map Selector Modal */}
+      {mapPickerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setMapPickerOpen(false)}
+        >
+          <div
+            className="w-full max-w-3xl rounded-2xl border border-white/15 bg-slate-900 p-5 text-white shadow-2xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h2 className="font-display text-xl font-bold">
+                  {isAr ? 'اختر الماب (5 خرائط مع جمب باد)' : 'Choose Map (5 Maps with Jump Pads)'}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {isAr
+                    ? 'خرائط بزوايا غير مربعة، طرق تقود لساحة المدينة ومنصات قفز!'
+                    : 'Non-square angled layouts, winding plaza roads & launch pads!'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMapPickerOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                aria-label="Close map picker"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {SHOOTER_MAPS.map((m) => {
+                const active = m.id === selectedMapId;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMapId(m.id);
+                      saveShooterMap(m.id);
+                      setMapPickerOpen(false);
+                    }}
+                    className={`group flex flex-col overflow-hidden rounded-xl border-2 text-start transition-all cursor-pointer ${
+                      active
+                        ? 'border-amber-400 bg-amber-500/12 ring-2 ring-amber-400/35'
+                        : 'border-white/10 bg-slate-950/70 hover:border-white/30'
+                    }`}
+                  >
+                    <div className={`relative h-20 w-full bg-gradient-to-br ${m.previewGradient}`}>
+                      {active && (
+                        <span className="absolute end-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow">
+                          <Check className="h-4 w-4" />
+                        </span>
+                      )}
+                      <span className="absolute bottom-2 start-2 rounded bg-black/55 px-2 py-0.5 text-[10px] font-bold text-white">
+                        {isAr ? '6 جمب باد' : '6 Jump Pads'}
+                      </span>
+                    </div>
+                    <div className="p-3">
+                      <p className="font-display text-sm font-bold text-white">
+                        {isAr ? m.nameAr : m.nameEn}
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+                        {isAr ? m.descAr : m.descEn}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

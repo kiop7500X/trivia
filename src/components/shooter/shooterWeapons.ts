@@ -724,10 +724,130 @@ export const WEAPONS_25: WeaponSpec[] = [
   },
 ];
 
+export const SECRET_WEAPONS: WeaponSpec[] = [
+  {
+    id: 'adel',
+    tier: 99,
+    archetype: 'rifle',
+    nameAr: 'Adel',
+    nameEn: 'Adel',
+    shortAr: 'Adel',
+    shortEn: 'Adel',
+    damage: 999,
+    headshotMult: 3.0,
+    fireRateMs: 42,
+    magSize: 250,
+    reserveAmmo: 9999,
+    reloadMs: 280,
+    pellets: 3,
+    spread: 0.0004,
+    recoilKick: 0.004,
+    camRecoil: 0.001,
+    auto: true,
+    adsFov: 44,
+    scopeType: 'holo',
+    bodyHex: 0x064e3b,
+    accentHex: 0xfbbf24,
+    stockHex: 0x022c22,
+    barrelLen: 0.56,
+    hasSuppressor: true,
+    hasHolo: true,
+    drumMag: true,
+  },
+  {
+    id: 'the_azzooz',
+    tier: 100,
+    archetype: 'lmg',
+    nameAr: 'The Azzooz',
+    nameEn: 'The Azzooz',
+    shortAr: 'The Azzooz',
+    shortEn: 'The Azzooz',
+    damage: 1200,
+    headshotMult: 4.0,
+    fireRateMs: 36,
+    magSize: 300,
+    reserveAmmo: 9999,
+    reloadMs: 240,
+    pellets: 4,
+    spread: 0.0005,
+    recoilKick: 0.004,
+    camRecoil: 0.001,
+    auto: true,
+    adsFov: 42,
+    scopeType: 'holo',
+    bodyHex: 0x7f1d1d,
+    accentHex: 0xfde047,
+    stockHex: 0x450a0a,
+    barrelLen: 0.62,
+    hasSuppressor: true,
+    hasHolo: true,
+    drumMag: true,
+  },
+  {
+    id: 'hyper_nova',
+    tier: 101,
+    archetype: 'shotgun',
+    nameAr: 'Hyper Nova',
+    nameEn: 'Hyper Nova',
+    shortAr: 'Hyper Nova',
+    shortEn: 'Hyper Nova',
+    damage: 550,
+    headshotMult: 3.0,
+    fireRateMs: 110,
+    magSize: 100,
+    reserveAmmo: 9999,
+    reloadMs: 300,
+    pellets: 8,
+    spread: 0.018,
+    recoilKick: 0.012,
+    camRecoil: 0.003,
+    auto: true,
+    adsFov: 50,
+    scopeType: 'holo',
+    bodyHex: 0x0c4a6e,
+    accentHex: 0x38bdf8,
+    stockHex: 0x082f49,
+    barrelLen: 0.54,
+    drumMag: true,
+    hasHolo: true,
+  },
+  {
+    id: 'void_ruler',
+    tier: 102,
+    archetype: 'sniper',
+    nameAr: 'Void Ruler',
+    nameEn: 'Void Ruler',
+    shortAr: 'Void Ruler',
+    shortEn: 'Void Ruler',
+    damage: 5000,
+    headshotMult: 5.0,
+    fireRateMs: 180,
+    magSize: 99,
+    reserveAmmo: 9999,
+    reloadMs: 250,
+    pellets: 1,
+    spread: 0.0,
+    recoilKick: 0.006,
+    camRecoil: 0.002,
+    auto: true,
+    adsFov: 16,
+    scopeType: 'sniper',
+    bodyHex: 0x3b0764,
+    accentHex: 0xe879f9,
+    stockHex: 0x1e1b4b,
+    barrelLen: 0.88,
+    hasSuppressor: true,
+    hasScope: true,
+  },
+];
+
+export const ALL_WEAPONS: WeaponSpec[] = [...WEAPONS_25, ...SECRET_WEAPONS];
+export const ALL_WEAPON_IDS: ShooterWeaponId[] = ALL_WEAPONS.map((w) => w.id);
+
 export const WEAPON_IDS: ShooterWeaponId[] = WEAPONS_25.map((w) => w.id);
 
 export const WEAPON_BY_ID: Record<ShooterWeaponId, WeaponSpec> = Object.fromEntries(
-  WEAPONS_25.map((w) => [w.id, w])
+  ALL_WEAPONS.map((w) => [w.id, w])
 ) as Record<ShooterWeaponId, WeaponSpec>;
 
 export const DEFAULT_QUICK_SLOTS: ShooterWeaponId[] = [
@@ -741,7 +861,7 @@ export const DEFAULT_QUICK_SLOTS: ShooterWeaponId[] = [
 
 export function createInitialAmmo25(): Record<ShooterWeaponId, { mag: number; reserve: number }> {
   const out = {} as Record<ShooterWeaponId, { mag: number; reserve: number }>;
-  for (const spec of WEAPONS_25) {
+  for (const spec of ALL_WEAPONS) {
     out[spec.id] = { mag: spec.magSize, reserve: spec.reserveAmmo };
   }
   return out;

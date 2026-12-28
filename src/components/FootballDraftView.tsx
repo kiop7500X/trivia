@@ -10,6 +10,7 @@ import {
   Search,
   Shuffle,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   X,
@@ -19,6 +20,7 @@ import {
   pickRandomClub,
   saveDraftMatchResult,
   simulateDraftMatch,
+  simulatePvpDraftMatch,
   type DraftMatchRecord,
   type LeagueId,
   type SimulatedMatch,
@@ -70,16 +72,79 @@ type PickerTarget =
   | { kind: 'starter'; slot: FormationSlot }
   | { kind: 'bench'; index: number };
 
+type DraftMode = 'solo' | 'pvp';
+
+function computeSquadStats(slots: FormationSlot[], targetLineup: Record<string, PlayerWithOdds>) {
+  const filledEntries = slots
+    .map((slot) => ({ slot, player: targetLineup[slot.id] }))
+    .filter((e): e is { slot: FormationSlot; player: PlayerWithOdds } => Boolean(e.player));
+
+  const filledCount = filledEntries.length;
+  const sumOvr = filledEntries.reduce((s, e) => s + e.player.rating, 0);
+  const teamOvr = filledCount > 0 ? Math.round(sumOvr / filledCount) : 0;
+  const exactOvr = filledCount > 0 ? (sumOvr / filledCount).toFixed(1) : '0.0';
+
+  const exactMatches = filledEntries.filter((e) => e.player.position === e.slot.label).length;
+  const chemPercent = filledCount > 0 ? Math.round((exactMatches / filledCount) * 100) : 0;
+
+  const avgOf = (pred: (p: DraftPosition) => boolean) => {
+    const list = filledEntries.filter((e) => pred(e.slot.label));
+    if (list.length === 0) return null;
+    return Math.round(list.reduce((s, e) => s + e.player.rating, 0) / list.length);
+  };
+
+  const tierCounts = {
+    mythic: 0,
+    blue: 0,
+    legend: 0,
+    special: 0,
+    gold: 0,
+    silver: 0,
+    bronze: 0,
+  };
+  for (const e of filledEntries) {
+    tierCounts[getCardTier(e.player.rating)] += 1;
+  }
+
+  return {
+    filledCount,
+    teamOvr,
+    exactOvr,
+    exactMatches,
+    chemPercent,
+    atk: avgOf(isAttackPos),
+    mid: avgOf(isMidPos),
+    def: avgOf(isDefPos),
+    gk: avgOf((p) => p === 'GK'),
+    tierCounts,
+  };
+}
+
 export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) {
   const isAr = lang === 'ar';
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
 
+  const [draftMode, setDraftMode] = useState<DraftMode>('solo');
+  const [activeTurn, setActiveTurn] = useState<1 | 2>(1);
+  const [p1Name, setP1Name] = useState(() => (isAr ? 'اللاعب 1' : 'Player 1'));
+  const [p2Name, setP2Name] = useState(() => (isAr ? 'اللاعب 2' : 'Player 2'));
+  const [pvpRecord, setPvpRecord] = useState({ p1Wins: 0, draws: 0, p2Wins: 0 });
+
+  // Player 1 (also Solo) squad state
   const [formationId, setFormationId] = useState<string>(FORMATIONS[0].id);
   const [varietyMode, setVarietyMode] = useState<DraftVarietyMode>('standard');
   const [lineup, setLineup] = useState<Record<string, PlayerWithOdds>>({});
   const [bench, setBench] = useState<Array<PlayerWithOdds | null>>(() =>
     Array.from({ length: BENCH_SIZE }, () => null)
   );
+
+  // Player 2 independent squad state (for 2-Player Same-Device mode)
+  const [p2FormationId, setP2FormationId] = useState<string>(FORMATIONS[0].id);
+  const [p2Lineup, setP2Lineup] = useState<Record<string, PlayerWithOdds>>({});
+  const [p2Bench, setP2Bench] = useState<Array<PlayerWithOdds | null>>(() =>
+    Array.from({ length: BENCH_SIZE }, () => null)
+  );
+
   const [swapBenchIdx, setSwapBenchIdx] = useState<number | null>(null);
   const [bestOvr, setBestOvr] = useState<number>(() => loadDraftBestOvr());
   const [justBeatBest, setJustBeatBest] = useState(false);
@@ -93,7 +158,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
   const [candidates, setCandidates] = useState<PlayerWithOdds[]>([]);
 
-  // Full 170-player odds inspector modal
+  // Full player odds inspector modal
   const [showOddsModal, setShowOddsModal] = useState(false);
   const [oddsSearch, setOddsSearch] = useState('');
   const [oddsPos, setOddsPos] = useState<'ALL' | DraftPosition>('ALL');
@@ -102,10 +167,25 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
     'rating-desc'
   );
 
-  const formation = useMemo(
+  const isPvpMode = draftMode === 'pvp';
+  const isEditingP2 = isPvpMode && activeTurn === 2;
+
+  const p1Formation = useMemo(
     () => FORMATIONS.find((f) => f.id === formationId) ?? FORMATIONS[0],
     [formationId]
   );
+  const p2Formation = useMemo(
+    () => FORMATIONS.find((f) => f.id === p2FormationId) ?? FORMATIONS[0],
+    [p2FormationId]
+  );
+
+  const formation = isEditingP2 ? p2Formation : p1Formation;
+  const activeFormationId = isEditingP2 ? p2FormationId : formationId;
+  const activeLineup = isEditingP2 ? p2Lineup : lineup;
+  const activeBench = isEditingP2 ? p2Bench : bench;
+  const setActiveLineup = isEditingP2 ? setP2Lineup : setLineup;
+  const setActiveBench = isEditingP2 ? setP2Bench : setBench;
+  const setActiveFormationId = isEditingP2 ? setP2FormationId : setFormationId;
 
   const poolWithOdds = useMemo(() => getPoolWithOdds(varietyMode), [varietyMode]);
   const oddsById = useMemo(
@@ -113,56 +193,24 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
     [poolWithOdds]
   );
 
-  // Compute live Team Overall, chemistry, and line ratings
-  const squadStats = useMemo(() => {
-    const filledEntries = formation.slots
-      .map((slot) => ({ slot, player: lineup[slot.id] }))
-      .filter((e): e is { slot: FormationSlot; player: PlayerWithOdds } => Boolean(e.player));
+  const p1Stats = useMemo(
+    () => computeSquadStats(p1Formation.slots, lineup),
+    [p1Formation.slots, lineup]
+  );
+  const p2Stats = useMemo(
+    () => computeSquadStats(p2Formation.slots, p2Lineup),
+    [p2Formation.slots, p2Lineup]
+  );
+  const squadStats = isEditingP2 ? p2Stats : p1Stats;
 
-    const filledCount = filledEntries.length;
-    const sumOvr = filledEntries.reduce((s, e) => s + e.player.rating, 0);
-    const teamOvr = filledCount > 0 ? Math.round(sumOvr / filledCount) : 0;
-    const exactOvr = filledCount > 0 ? (sumOvr / filledCount).toFixed(1) : '0.0';
-
-    const exactMatches = filledEntries.filter((e) => e.player.position === e.slot.label).length;
-    const chemPercent = filledCount > 0 ? Math.round((exactMatches / filledCount) * 100) : 0;
-
-    const avgOf = (pred: (p: DraftPosition) => boolean) => {
-      const list = filledEntries.filter((e) => pred(e.slot.label));
-      if (list.length === 0) return null;
-      return Math.round(list.reduce((s, e) => s + e.player.rating, 0) / list.length);
-    };
-
-    const tierCounts = {
-      mythic: 0,
-      blue: 0,
-      legend: 0,
-      special: 0,
-      gold: 0,
-      silver: 0,
-      bronze: 0,
-    };
-    for (const e of filledEntries) {
-      tierCounts[getCardTier(e.player.rating)] += 1;
-    }
-
-    return {
-      filledCount,
-      teamOvr,
-      exactOvr,
-      exactMatches,
-      chemPercent,
-      atk: avgOf(isAttackPos),
-      mid: avgOf(isMidPos),
-      def: avgOf(isDefPos),
-      gk: avgOf((p) => p === 'GK'),
-      tierCounts,
-    };
-  }, [formation.slots, lineup]);
+  const safeP1Name = p1Name.trim() || (isAr ? 'اللاعب 1' : 'Player 1');
+  const safeP2Name = p2Name.trim() || (isAr ? 'اللاعب 2' : 'Player 2');
+  const activePlayerName = isEditingP2 ? safeP2Name : safeP1Name;
 
   const checkAndRecordBest = useCallback(
     (nextLineup: Record<string, PlayerWithOdds>) => {
-      const filled = formation.slots
+      if (isEditingP2) return;
+      const filled = p1Formation.slots
         .map((s) => nextLineup[s.id])
         .filter((p): p is PlayerWithOdds => Boolean(p));
       if (filled.length === 11) {
@@ -172,34 +220,49 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
         setJustBeatBest(saved.isNewBest);
       }
     },
-    [formation.slots]
+    [isEditingP2, p1Formation.slots]
   );
 
   const collectUsedIds = useCallback(
     (excludeSlotId?: string, excludeBenchIdx?: number) => {
       const used = new Set<string>();
-      for (const [slotId, p] of Object.entries(lineup)) {
+      for (const [slotId, p] of Object.entries(activeLineup)) {
         if (slotId !== excludeSlotId) used.add(p.id);
       }
-      bench.forEach((p, idx) => {
+      activeBench.forEach((p, idx) => {
         if (p && idx !== excludeBenchIdx) used.add(p.id);
       });
       return used;
     },
-    [bench, lineup]
+    [activeBench, activeLineup]
   );
+
+  const switchTurn = useCallback((turn: 1 | 2) => {
+    setActiveTurn(turn);
+    setSwapBenchIdx(null);
+    setPickerTarget(null);
+    setCandidates([]);
+  }, []);
+
+  const switchMode = useCallback((mode: DraftMode) => {
+    setDraftMode(mode);
+    setSwapBenchIdx(null);
+    setPickerTarget(null);
+    setCandidates([]);
+    setActiveMatch(null);
+  }, []);
 
   const openSlotPicker = useCallback(
     (slot: FormationSlot) => {
       // If a bench player is selected for swap, perform the swap directly!
-      if (swapBenchIdx !== null && bench[swapBenchIdx]) {
-        const subPlayer = bench[swapBenchIdx]!;
-        const oldStarter = lineup[slot.id] ?? null;
-        const nextLineup = { ...lineup, [slot.id]: subPlayer };
-        const nextBench = [...bench];
+      if (swapBenchIdx !== null && activeBench[swapBenchIdx]) {
+        const subPlayer = activeBench[swapBenchIdx]!;
+        const oldStarter = activeLineup[slot.id] ?? null;
+        const nextLineup = { ...activeLineup, [slot.id]: subPlayer };
+        const nextBench = [...activeBench];
         nextBench[swapBenchIdx] = oldStarter;
-        setLineup(nextLineup);
-        setBench(nextBench);
+        setActiveLineup(nextLineup);
+        setActiveBench(nextBench);
         setSwapBenchIdx(null);
         checkAndRecordBest(nextLineup);
         return;
@@ -210,7 +273,16 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
       setPickerTarget({ kind: 'starter', slot });
       setCandidates(picks);
     },
-    [bench, checkAndRecordBest, collectUsedIds, lineup, swapBenchIdx, varietyMode]
+    [
+      activeBench,
+      activeLineup,
+      checkAndRecordBest,
+      collectUsedIds,
+      setActiveBench,
+      setActiveLineup,
+      swapBenchIdx,
+      varietyMode,
+    ]
   );
 
   const openBenchPicker = useCallback(
@@ -245,23 +317,23 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
     (player: PlayerWithOdds) => {
       if (!pickerTarget) return;
       if (pickerTarget.kind === 'starter') {
-        const next = { ...lineup, [pickerTarget.slot.id]: player };
-        setLineup(next);
+        const next = { ...activeLineup, [pickerTarget.slot.id]: player };
+        setActiveLineup(next);
         checkAndRecordBest(next);
       } else {
-        const nextBench = [...bench];
+        const nextBench = [...activeBench];
         nextBench[pickerTarget.index] = player;
-        setBench(nextBench);
+        setActiveBench(nextBench);
       }
       setPickerTarget(null);
       setCandidates([]);
     },
-    [bench, checkAndRecordBest, lineup, pickerTarget]
+    [activeBench, activeLineup, checkAndRecordBest, pickerTarget, setActiveBench, setActiveLineup]
   );
 
   const handleAutoDraftRemaining = useCallback(() => {
-    const nextLineup = { ...lineup };
-    const nextBench = [...bench];
+    const nextLineup = { ...activeLineup };
+    const nextBench = [...activeBench];
     const used = collectUsedIds();
 
     for (const slot of formation.slots) {
@@ -286,86 +358,166 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
       }
     }
 
-    setLineup(nextLineup);
-    setBench(nextBench);
+    setActiveLineup(nextLineup);
+    setActiveBench(nextBench);
     setSwapBenchIdx(null);
     checkAndRecordBest(nextLineup);
-  }, [bench, checkAndRecordBest, collectUsedIds, formation.slots, lineup, varietyMode]);
+  }, [
+    activeBench,
+    activeLineup,
+    checkAndRecordBest,
+    collectUsedIds,
+    formation.slots,
+    setActiveBench,
+    setActiveLineup,
+    varietyMode,
+  ]);
 
   const handleResetDraft = useCallback(() => {
-    setLineup({});
-    setBench(Array.from({ length: BENCH_SIZE }, () => null));
+    setActiveLineup({});
+    setActiveBench(Array.from({ length: BENCH_SIZE }, () => null));
     setSwapBenchIdx(null);
-    setJustBeatBest(false);
+    if (!isEditingP2) setJustBeatBest(false);
     setPickerTarget(null);
     setCandidates([]);
-  }, []);
+  }, [isEditingP2, setActiveBench, setActiveLineup]);
 
-  const handleChangeFormation = useCallback((nextId: string) => {
-    setFormationId(nextId);
-    setLineup({});
-    setSwapBenchIdx(null);
-    setJustBeatBest(false);
-    setPickerTarget(null);
-  }, []);
+  const handleChangeFormation = useCallback(
+    (nextId: string) => {
+      setActiveFormationId(nextId);
+      setActiveLineup({});
+      setSwapBenchIdx(null);
+      if (!isEditingP2) setJustBeatBest(false);
+      setPickerTarget(null);
+    },
+    [isEditingP2, setActiveFormationId, setActiveLineup]
+  );
 
   const handleChangeVariety = useCallback((nextMode: DraftVarietyMode) => {
     setVarietyMode(nextMode);
     const nextPool = getPoolWithOdds(nextMode);
     const nextMap = Object.fromEntries(nextPool.map((p) => [p.id, p]));
-    setLineup((prev) => {
+    const remapLineup = (prev: Record<string, PlayerWithOdds>) => {
       const updated: Record<string, PlayerWithOdds> = {};
       for (const [slotId, player] of Object.entries(prev)) {
         if (nextMap[player.id]) updated[slotId] = nextMap[player.id];
       }
       return updated;
-    });
-    setBench((prev) => prev.map((p) => (p && nextMap[p.id] ? nextMap[p.id] : null)));
+    };
+    const remapBench = (prev: Array<PlayerWithOdds | null>) =>
+      prev.map((p) => (p && nextMap[p.id] ? nextMap[p.id] : null));
+    setLineup(remapLineup);
+    setBench(remapBench);
+    setP2Lineup(remapLineup);
+    setP2Bench(remapBench);
   }, []);
 
   const launchMatch = useCallback(
     (forcedLeague?: 'ALL' | LeagueId, specificOpponent?: SimulatedMatch['opponent']) => {
       // Auto-fill any empty starter slots so Play Match always feels seamless & instant
-      const activeLineup = { ...lineup };
-      const used = collectUsedIds();
+      const filledLineup = { ...lineup };
+      const used = new Set<string>();
+      Object.values(filledLineup).forEach((p) => used.add(p.id));
+      bench.forEach((p) => { if (p) used.add(p.id); });
       let changed = false;
-      for (const slot of formation.slots) {
-        if (!activeLineup[slot.id]) {
+      for (const slot of p1Formation.slots) {
+        if (!filledLineup[slot.id]) {
           const [pick] = pickDraftCandidates(slot.label, varietyMode, used, 1);
           if (pick) {
-            activeLineup[slot.id] = pick;
+            filledLineup[slot.id] = pick;
             used.add(pick.id);
             changed = true;
           }
         }
       }
       if (changed) {
-        setLineup(activeLineup);
-        checkAndRecordBest(activeLineup);
+        setLineup(filledLineup);
+        const avg = Math.round(
+          p1Formation.slots.reduce((sum, s) => sum + (filledLineup[s.id]?.rating ?? 0), 0) /
+            p1Formation.slots.length
+        );
+        const saved = saveDraftBestOvr(avg);
+        setBestOvr(saved.best);
+        setJustBeatBest(saved.isNewBest);
       }
 
-      const starters = formation.slots
-        .map((s) => activeLineup[s.id])
+      const starters = p1Formation.slots
+        .map((s) => filledLineup[s.id])
         .filter((p): p is PlayerWithOdds => Boolean(p));
       if (starters.length === 0) return;
 
       const avgOvr = Math.round(starters.reduce((sum, p) => sum + p.rating, 0) / starters.length);
-      const exactMatches = formation.slots.filter(
-        (s) => activeLineup[s.id]?.position === s.label
+      const exactMatches = p1Formation.slots.filter(
+        (s) => filledLineup[s.id]?.position === s.label
       ).length;
       const chem = Math.round((exactMatches / Math.max(1, starters.length)) * 100);
 
       const opponent = specificOpponent ?? pickRandomClub(forcedLeague ?? leagueFilter);
       setActiveMatch(simulateDraftMatch(starters, avgOvr, chem, opponent));
     },
-    [checkAndRecordBest, collectUsedIds, formation.slots, leagueFilter, lineup, varietyMode]
+    [bench, leagueFilter, lineup, p1Formation.slots, varietyMode]
   );
 
-  const handleMatchFinished = useCallback((userGoals: number, oppGoals: number) => {
-    setMatchRecord(saveDraftMatchResult(userGoals, oppGoals));
-  }, []);
+  const launchPvpMatch = useCallback(() => {
+    const autoFillSquad = (
+      slots: FormationSlot[],
+      currLineup: Record<string, PlayerWithOdds>,
+      currBench: Array<PlayerWithOdds | null>
+    ) => {
+      const next = { ...currLineup };
+      const used = new Set<string>();
+      Object.values(next).forEach((p) => used.add(p.id));
+      currBench.forEach((p) => { if (p) used.add(p.id); });
+      let changed = false;
+      for (const slot of slots) {
+        if (!next[slot.id]) {
+          const [pick] = pickDraftCandidates(slot.label, varietyMode, used, 1);
+          if (pick) {
+            next[slot.id] = pick;
+            used.add(pick.id);
+            changed = true;
+          }
+        }
+      }
+      const starters = slots.map((s) => next[s.id]).filter((p): p is PlayerWithOdds => Boolean(p));
+      const ovr = starters.length
+        ? Math.round(starters.reduce((sum, p) => sum + p.rating, 0) / starters.length)
+        : 0;
+      const exact = slots.filter((s) => next[s.id]?.position === s.label).length;
+      const chem = starters.length ? Math.round((exact / starters.length) * 100) : 0;
+      return { next, changed, starters, ovr, chem };
+    };
 
-  const benchFilledCount = bench.filter(Boolean).length;
+    const f1 = autoFillSquad(p1Formation.slots, lineup, bench);
+    const f2 = autoFillSquad(p2Formation.slots, p2Lineup, p2Bench);
+    if (f1.changed) setLineup(f1.next);
+    if (f2.changed) setP2Lineup(f2.next);
+    if (f1.starters.length === 0 || f2.starters.length === 0) return;
+
+    setActiveMatch(
+      simulatePvpDraftMatch(
+        { name: safeP1Name, starters: f1.starters, ovr: f1.ovr, chem: f1.chem },
+        { name: safeP2Name, starters: f2.starters, ovr: f2.ovr, chem: f2.chem }
+      )
+    );
+  }, [bench, lineup, p1Formation.slots, p2Bench, p2Formation.slots, p2Lineup, safeP1Name, safeP2Name, varietyMode]);
+
+  const handleMatchFinished = useCallback(
+    (userGoals: number, oppGoals: number) => {
+      if (activeMatch?.pvp) {
+        setPvpRecord((prev) => ({
+          p1Wins: prev.p1Wins + (userGoals > oppGoals ? 1 : 0),
+          draws: prev.draws + (userGoals === oppGoals ? 1 : 0),
+          p2Wins: prev.p2Wins + (userGoals < oppGoals ? 1 : 0),
+        }));
+      } else {
+        setMatchRecord(saveDraftMatchResult(userGoals, oppGoals));
+      }
+    },
+    [activeMatch]
+  );
+
+  const benchFilledCount = activeBench.filter(Boolean).length;
 
   const filteredOddsList = useMemo(() => {
     const q = oddsSearch.trim().toLowerCase();
@@ -420,11 +572,23 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
-            onClick={() => launchMatch()}
+            onClick={() => (isPvpMode ? launchPvpMatch() : launchMatch())}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-neutral-950 shadow-sm transition-colors hover:bg-amber-400 active:scale-[0.98] cursor-pointer"
           >
-            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-            <span>{isAr ? 'العب مباراة!' : 'Play Match!'}</span>
+            {isPvpMode ? (
+              <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+            )}
+            <span>
+              {isPvpMode
+                ? isAr
+                  ? 'محاكاة 1 ضد 1!'
+                  : 'Simulate 1v1!'
+                : isAr
+                  ? 'العب مباراة!'
+                  : 'Play Match!'}
+            </span>
           </button>
 
           <button
@@ -434,7 +598,15 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
           >
             <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{isAr ? 'تعبئة تلقائية' : 'Auto-Draft'}</span>
+            <span>
+              {isPvpMode
+                ? isAr
+                  ? `تعبئة ${activePlayerName}`
+                  : `Auto-Fill ${activePlayerName}`
+                : isAr
+                  ? 'تعبئة تلقائية'
+                  : 'Auto-Draft'}
+            </span>
           </button>
 
           <button
@@ -443,7 +615,15 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-500/20 dark:text-rose-400 cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{isAr ? 'درافت جديد' : 'New Draft'}</span>
+            <span>
+              {isPvpMode
+                ? isAr
+                  ? `تصفير ${activePlayerName}`
+                  : `Reset ${activePlayerName}`
+                : isAr
+                  ? 'درافت جديد'
+                  : 'New Draft'}
+            </span>
           </button>
 
           {/* Pinned Physical Top-Right Button: ALL PLAYERS & ALL ODDS */}
@@ -462,8 +642,8 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
         </div>
       </div>
 
-      {/* Title Banner */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4 dark:border-white/8">
+      {/* Title Banner + Solo vs 2-Player Mode Switcher */}
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4 dark:border-white/8">
         <div>
           <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
             <Users className="h-3.5 w-3.5" aria-hidden="true" />
@@ -474,22 +654,175 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
             </span>
           </p>
           <h1 className="font-display mt-1 text-2xl font-bold text-slate-900 dark:text-slate-50 sm:text-3xl">
-            {isAr ? 'ابنِ تشكيلتك — الأعلى تقييماً أقل نسبة ظهور!' : 'Build Your Squad — Higher Rating, Lower % Chance!'}
+            {isPvpMode
+              ? isAr
+                ? 'تحدي الدرافت — لاعبين ضد بعض على نفس الجهاز!'
+                : 'Head-to-Head Draft — 2 Players Same Device!'
+              : isAr
+                ? 'ابنِ تشكيلتك — الأعلى تقييماً أقل نسبة ظهور!'
+                : 'Build Your Squad — Higher Rating, Lower % Chance!'}
           </h1>
         </div>
-        {justBeatBest && squadStats.filledCount === 11 && (
-          <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-neutral-950 shadow-sm">
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            <span>{isAr ? `رقم قياسي جديد: ${squadStats.teamOvr} OVR!` : `New Best Draft: ${squadStats.teamOvr} OVR!`}</span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-white/5">
+            <button
+              type="button"
+              onClick={() => switchMode('solo')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+                !isPvpMode
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isAr ? 'ضد الأندية' : 'Solo vs Clubs'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('pvp')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+                isPvpMode
+                  ? 'bg-gradient-to-r from-emerald-600 to-sky-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isAr ? 'لاعبين ضد بعض' : '2 Players (1v1)'}</span>
+            </button>
           </div>
-        )}
+
+          {!isPvpMode && justBeatBest && squadStats.filledCount === 11 && (
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-neutral-950 shadow-sm">
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <span>{isAr ? `رقم قياسي جديد: ${squadStats.teamOvr} OVR!` : `New Best Draft: ${squadStats.teamOvr} OVR!`}</span>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* 2-Player Head-to-Head Turn Bar */}
+      {isPvpMode && (
+        <div className="mb-5 grid grid-cols-1 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm md:grid-cols-11 dark:border-white/10 dark:bg-[#151921]">
+          {/* Player 1 Card */}
+          <div
+            onClick={() => switchTurn(1)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') switchTurn(1); }}
+            className={`flex items-center justify-between gap-3 rounded-xl border-2 p-3 transition-all md:col-span-4 cursor-pointer ${
+              activeTurn === 1
+                ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-400/35'
+                : 'border-slate-200 bg-slate-50 hover:border-emerald-400/60 dark:border-white/10 dark:bg-white/4'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 font-mono text-base font-black text-white shadow">
+                {p1Stats.teamOvr || '—'}
+              </div>
+              <div className="min-w-0">
+                <input
+                  type="text"
+                  value={p1Name}
+                  maxLength={18}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setP1Name(e.target.value)}
+                  placeholder={isAr ? 'اللاعب 1' : 'Player 1'}
+                  className="w-full rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-sm font-black text-slate-900 hover:border-emerald-400/50 focus:border-emerald-500 focus:bg-white focus:outline-none dark:text-white dark:focus:bg-slate-900"
+                />
+                <p className="px-1 font-mono text-[11px] font-bold text-emerald-600 dark:text-emerald-400" dir="ltr">
+                  {p1Stats.filledCount}/11 · {p1Stats.chemPercent}% CHEM
+                </p>
+              </div>
+            </div>
+            {activeTurn === 1 && (
+              <span className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-black text-white">
+                {isAr ? 'يعدّل الآن' : 'EDITING'}
+              </span>
+            )}
+          </div>
+
+          {/* Center VS & Simulate CTA */}
+          <div className="flex flex-col items-center justify-center gap-1.5 md:col-span-3">
+            <button
+              type="button"
+              onClick={launchPvpMatch}
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-4 py-2 text-xs font-black text-neutral-950 shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer sm:text-sm"
+            >
+              <Swords className="h-4 w-4" aria-hidden="true" />
+              <span>{isAr ? 'ابدأ المحاكاة! (VS)' : 'Simulate Match! (VS)'}</span>
+            </button>
+            <div className="flex items-center gap-2 font-mono text-[11px] font-extrabold text-slate-500 dark:text-slate-400" dir="ltr">
+              <span className="text-emerald-600 dark:text-emerald-400">{pvpRecord.p1Wins}</span>
+              <span>·</span>
+              <span className="text-amber-600 dark:text-amber-400">{pvpRecord.draws}</span>
+              <span>·</span>
+              <span className="text-sky-600 dark:text-sky-400">{pvpRecord.p2Wins}</span>
+            </div>
+          </div>
+
+          {/* Player 2 Card */}
+          <div
+            onClick={() => switchTurn(2)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') switchTurn(2); }}
+            className={`flex items-center justify-between gap-3 rounded-xl border-2 p-3 transition-all md:col-span-4 cursor-pointer ${
+              activeTurn === 2
+                ? 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-400/35'
+                : 'border-slate-200 bg-slate-50 hover:border-sky-400/60 dark:border-white/10 dark:bg-white/4'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-600 font-mono text-base font-black text-white shadow">
+                {p2Stats.teamOvr || '—'}
+              </div>
+              <div className="min-w-0">
+                <input
+                  type="text"
+                  value={p2Name}
+                  maxLength={18}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setP2Name(e.target.value)}
+                  placeholder={isAr ? 'اللاعب 2' : 'Player 2'}
+                  className="w-full rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-sm font-black text-slate-900 hover:border-sky-400/50 focus:border-sky-500 focus:bg-white focus:outline-none dark:text-white dark:focus:bg-slate-900"
+                />
+                <p className="px-1 font-mono text-[11px] font-bold text-sky-600 dark:text-sky-400" dir="ltr">
+                  {p2Stats.filledCount}/11 · {p2Stats.chemPercent}% CHEM
+                </p>
+              </div>
+            </div>
+            {activeTurn === 2 && (
+              <span className="shrink-0 rounded-lg bg-sky-600 px-2.5 py-1 text-[10px] font-black text-white">
+                {isAr ? 'يعدّل الآن' : 'EDITING'}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Split Layout: dir="ltr" forces TEAM OVERALL PANEL to ALWAYS sit on the PHYSICAL RIGHT */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12" dir="ltr">
         {/* LEFT: Interactive Stadium Pitch (8 columns) */}
         <section className="lg:col-span-8">
-          <div className="relative mx-auto aspect-[4/4.35] w-full overflow-hidden rounded-3xl border-4 border-emerald-900/70 bg-emerald-800 shadow-xl sm:aspect-[4/3.85] dark:border-emerald-500/30">
+          <div
+            className={`relative mx-auto aspect-[4/4.35] w-full overflow-hidden rounded-3xl border-4 bg-emerald-800 shadow-xl sm:aspect-[4/3.85] ${
+              isPvpMode
+                ? isEditingP2
+                  ? 'border-sky-500/90 shadow-sky-500/20'
+                  : 'border-emerald-400/90 shadow-emerald-500/20'
+                : 'border-emerald-900/70 dark:border-emerald-500/30'
+            }`}
+          >
+            {isPvpMode && (
+              <div
+                className={`pointer-events-none absolute start-4 top-3 z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-black text-white shadow ${
+                  isEditingP2 ? 'bg-sky-600/90' : 'bg-emerald-600/90'
+                }`}
+              >
+                <span>{isAr ? `تشكيلة: ${activePlayerName}` : `Squad: ${activePlayerName}`}</span>
+              </div>
+            )}
             {/* Alternating Turf Stripes */}
             <div
               className="pointer-events-none absolute inset-0"
@@ -526,7 +859,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
 
             {/* 11 Interactive Formation Slots */}
             {formation.slots.map((slot) => {
-              const rawPlayer = lineup[slot.id];
+              const rawPlayer = activeLineup[slot.id];
               const player = rawPlayer ? oddsById[rawPlayer.id] ?? rawPlayer : null;
               const tier = player ? getCardTier(player.rating) : null;
               const style = tier ? TIER_STYLES[tier] : null;
@@ -589,7 +922,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
             })}
           </div>
 
-          {swapBenchIdx !== null && bench[swapBenchIdx] && (
+          {swapBenchIdx !== null && activeBench[swapBenchIdx] && (
             <div
               className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-amber-400 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-800 dark:text-amber-200"
               dir={isAr ? 'rtl' : 'ltr'}
@@ -598,8 +931,8 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
                 <ArrowLeftRight className="h-4 w-4 text-amber-500" aria-hidden="true" />
                 <span>
                   {isAr
-                    ? `اختر أي لاعب أساسي في الملعب لتبديله مع ${bench[swapBenchIdx]!.name} (${bench[swapBenchIdx]!.rating})`
-                    : `Click any starter on the pitch to swap with ${bench[swapBenchIdx]!.name} (${bench[swapBenchIdx]!.rating})`}
+                    ? `اختر أي لاعب أساسي في الملعب لتبديله مع ${activeBench[swapBenchIdx]!.name} (${activeBench[swapBenchIdx]!.rating})`
+                    : `Click any starter on the pitch to swap with ${activeBench[swapBenchIdx]!.name} (${activeBench[swapBenchIdx]!.rating})`}
                 </span>
               </span>
               <button
@@ -631,7 +964,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" dir="ltr">
-              {bench.map((rawPlayer, idx) => {
+              {activeBench.map((rawPlayer, idx) => {
                 const player = rawPlayer ? oddsById[rawPlayer.id] ?? rawPlayer : null;
                 const tier = player ? getCardTier(player.rating) : null;
                 const style = tier ? TIER_STYLES[tier] : null;
@@ -705,9 +1038,23 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
         <aside className="space-y-4 lg:col-span-4" dir={isAr ? 'rtl' : 'ltr'}>
           {/* Team Overall Hero Card */}
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#151921]">
-            <div className={`bg-gradient-to-br p-5 text-center ${teamOvrColor}`}>
-              <p className="text-xs font-bold uppercase tracking-wider opacity-85">
-                {isAr ? 'تقييم الفريق الإجمالي' : 'TEAM OVERALL'}
+            <div
+              className={`bg-gradient-to-br p-5 text-center ${
+                isPvpMode
+                  ? isEditingP2
+                    ? 'from-sky-500 to-indigo-600 text-white'
+                    : 'from-emerald-500 to-teal-600 text-white'
+                  : teamOvrColor
+              }`}
+            >
+              <p className="text-xs font-bold uppercase tracking-wider opacity-90">
+                {isPvpMode
+                  ? isAr
+                    ? `تقييم ${activePlayerName}`
+                    : `${activePlayerName} OVERALL`
+                  : isAr
+                    ? 'تقييم الفريق الإجمالي'
+                    : 'TEAM OVERALL'}
               </p>
               <div className="mt-1 flex items-baseline justify-center gap-2" dir="ltr">
                 <span className="font-mono text-6xl font-black tabular-nums leading-none">
@@ -772,30 +1119,84 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
                   </div>
                 ))}
               </div>
-              {/* Play Match CTA + W/D/L Match Record */}
-              <button
-                type="button"
-                onClick={() => launchMatch()}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-4 py-2.5 text-sm font-black text-neutral-950 shadow-md transition-transform hover:scale-[1.01] active:scale-[0.98] cursor-pointer"
-              >
-                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                <span>
-                  {isAr ? 'العب مباراة ضد فريق حقيقي!' : 'Play Match vs Real Club!'}
-                </span>
-              </button>
+              {/* Play Match CTA + Record / PvP Head-to-Head Comparison */}
+              {isPvpMode ? (
+                <>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-white/5">
+                    <p className="mb-2 text-center font-bold text-slate-600 dark:text-slate-300">
+                      {isAr ? 'مقارنة الفريقين وجهاً لوجه' : 'Head-to-Head Comparison'}
+                    </p>
+                    <div className="space-y-1.5 font-mono text-[11px] font-bold">
+                      {[
+                        { label: 'OVR', a: p1Stats.teamOvr, b: p2Stats.teamOvr },
+                        { label: isAr ? 'التناغم' : 'CHEM', a: p1Stats.chemPercent, b: p2Stats.chemPercent, suffix: '%' },
+                        { label: isAr ? 'هجوم' : 'ATK', a: p1Stats.atk ?? 0, b: p2Stats.atk ?? 0 },
+                        { label: isAr ? 'وسط' : 'MID', a: p1Stats.mid ?? 0, b: p2Stats.mid ?? 0 },
+                        { label: isAr ? 'دفاع' : 'DEF', a: p1Stats.def ?? 0, b: p2Stats.def ?? 0 },
+                        { label: isAr ? 'حارس' : 'GK', a: p1Stats.gk ?? 0, b: p2Stats.gk ?? 0 },
+                      ].map((row) => (
+                        <div key={row.label} className="grid grid-cols-3 items-center text-center" dir="ltr">
+                          <span className={row.a > row.b ? 'text-emerald-600 dark:text-emerald-400 font-black' : 'text-slate-500 dark:text-slate-400'}>
+                            {row.a || '—'}{row.a && row.suffix ? row.suffix : ''}
+                          </span>
+                          <span className="font-sans text-[10px] text-slate-500 dark:text-slate-400">{row.label}</span>
+                          <span className={row.b > row.a ? 'text-sky-600 dark:text-sky-400 font-black' : 'text-slate-500 dark:text-slate-400'}>
+                            {row.b || '—'}{row.b && row.suffix ? row.suffix : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={launchPvpMatch}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-4 py-2.5 text-sm font-black text-neutral-950 shadow-md transition-transform hover:scale-[1.01] active:scale-[0.98] cursor-pointer"
+                  >
+                    <Swords className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isAr ? `محاكاة ${safeP1Name} ضد ${safeP2Name}!` : `Simulate ${safeP1Name} vs ${safeP2Name}!`}
+                    </span>
+                  </button>
+                  <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-bold dark:bg-white/5">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {isAr ? 'سجل التحدي:' : 'Rivalry:'}
+                    </span>
+                    <span className="font-mono tabular-nums" dir="ltr">
+                      <span className="text-emerald-600 dark:text-emerald-400">{pvpRecord.p1Wins}</span>
+                      {' · '}
+                      <span className="text-amber-600 dark:text-amber-400">{pvpRecord.draws}</span>
+                      {' · '}
+                      <span className="text-sky-600 dark:text-sky-400">{pvpRecord.p2Wins}</span>
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => launchMatch()}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 px-4 py-2.5 text-sm font-black text-neutral-950 shadow-md transition-transform hover:scale-[1.01] active:scale-[0.98] cursor-pointer"
+                  >
+                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                    <span>
+                      {isAr ? 'العب مباراة ضد فريق حقيقي!' : 'Play Match vs Real Club!'}
+                    </span>
+                  </button>
 
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-bold dark:bg-white/5">
-                <span className="text-slate-500 dark:text-slate-400">
-                  {isAr ? 'سجل المباريات:' : 'Match Record:'}
-                </span>
-                <span className="font-mono tabular-nums" dir="ltr">
-                  <span className="text-emerald-600 dark:text-emerald-400">{matchRecord.wins}W</span>
-                  {' · '}
-                  <span className="text-amber-600 dark:text-amber-400">{matchRecord.draws}D</span>
-                  {' · '}
-                  <span className="text-rose-600 dark:text-rose-400">{matchRecord.losses}L</span>
-                </span>
-              </div>
+                  <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-bold dark:bg-white/5">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {isAr ? 'سجل المباريات:' : 'Match Record:'}
+                    </span>
+                    <span className="font-mono tabular-nums" dir="ltr">
+                      <span className="text-emerald-600 dark:text-emerald-400">{matchRecord.wins}W</span>
+                      {' · '}
+                      <span className="text-amber-600 dark:text-amber-400">{matchRecord.draws}D</span>
+                      {' · '}
+                      <span className="text-rose-600 dark:text-rose-400">{matchRecord.losses}L</span>
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -841,7 +1242,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
             </h2>
             <div className="flex flex-wrap gap-1.5">
               {FORMATIONS.map((f) => {
-                const active = f.id === formationId;
+                const active = f.id === activeFormationId;
                 return (
                   <button
                     key={f.id}
@@ -1151,12 +1552,16 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
       {activeMatch && (
         <DraftMatchSimModal
           lang={lang}
-          teamOvr={squadStats.teamOvr}
+          teamOvr={activeMatch.pvp ? activeMatch.pvp.p1Ovr : p1Stats.teamOvr}
           match={activeMatch}
           leagueFilter={leagueFilter}
           onChangeLeagueFilter={setLeagueFilter}
           onNewOpponent={(league) => launchMatch(league)}
-          onRematch={() => launchMatch(leagueFilter, activeMatch.opponent)}
+          onRematch={() =>
+            activeMatch.pvp
+              ? launchPvpMatch()
+              : launchMatch(leagueFilter, activeMatch.opponent)
+          }
           onMatchFinished={handleMatchFinished}
           onClose={() => setActiveMatch(null)}
         />

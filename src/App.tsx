@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CardWarView } from './components/CardWarView';
 import { ChessGameView } from './components/ChessGameView';
+import { CityBuilderView } from './components/CityBuilderView';
 import { FootballDraftView } from './components/FootballDraftView';
 import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
@@ -138,6 +140,26 @@ export default function App() {
     saveLanguage(lang);
   }, [lang]);
 
+  // Warn before closing tab / leaving site (including Ctrl+W)
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+      return '';
+    };
+    const handleCtrlW = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('keydown', handleCtrlW, { capture: true });
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('keydown', handleCtrlW, { capture: true });
+    };
+  }, []);
+
   const handleToggleTheme = useCallback(() => {
     if (soundEnabled) playClickSound();
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -268,6 +290,18 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, [soundEnabled]);
 
+  const handleOpenCity = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('CITY');
+    window.scrollTo({ top: 0 });
+  }, [soundEnabled]);
+
+  const handleOpenCardWar = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('CARD_WAR');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [soundEnabled]);
+
   const handleRecordKrillionBest = useCallback((gameId: string, depth: number) => {
     const saved = saveKrillionBest(gameId, depth);
     setKrillionBests(saved.bests);
@@ -393,6 +427,28 @@ export default function App() {
     );
   }
 
+  if (view === 'CITY') {
+    return (
+      <CityBuilderView
+        lang={lang}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={navigateHome}
+      />
+    );
+  }
+
+  if (view === 'CARD_WAR') {
+    return (
+      <CardWarView
+        lang={lang}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onBackHome={navigateHome}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0C0F14] dark:text-[#F1F5F9]">
       <TopBar
@@ -428,6 +484,8 @@ export default function App() {
             onOpenHorror={handleOpenHorror}
             onOpenChess={handleOpenChess}
             onOpenSupermarket={handleOpenSupermarket}
+            onOpenCity={handleOpenCity}
+            onOpenCardWar={handleOpenCardWar}
             onOpenRecords={navigateRecords}
           />
         )}

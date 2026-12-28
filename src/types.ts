@@ -113,6 +113,10 @@ export type ShooterWeaponId =
   | 'm249'
   | 'sr25'
   | 'awp'
-  | 'barrett';
+  | 'barrett'
+  | 'adel'
+  | 'the_azzooz'
+  | 'hyper_nova'
+  | 'void_ruler';
 
-export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'KRILLION' | 'SHOOTER' | 'FOOTBALL_DRAFT' | 'PARKOUR' | 'HORROR' | 'CHESS' | 'SUPERMARKET';
+export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'KRILLION' | 'SHOOTER' | 'FOOTBALL_DRAFT' | 'PARKOUR' | 'HORROR' | 'CHESS' | 'SUPERMARKET' | 'CITY' | 'CARD_WAR';

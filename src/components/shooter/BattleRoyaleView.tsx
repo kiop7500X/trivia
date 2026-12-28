@@ -20,6 +20,7 @@ import {
   playEmptyClick,
   playGunshot,
   playHitmarkerSound,
+  playJumpPadSound,
   playKillSound,
   playLevelUpSound,
   playPlayerHurtSound,
@@ -29,6 +30,7 @@ import {
 import { WEAPON_BY_ID, type WeaponSpec } from './shooterWeapons';
 import { buildWeaponViewModel, type BuiltViewModel } from './shooterModels';
 import { LowHealthBloodOverlay } from './LowHealthBloodOverlay';
+import { buildJumpPadMesh, type BuiltJumpPad } from './shooterMaps';
 
 interface BattleRoyaleViewProps {
   lang: Language;
@@ -773,6 +775,28 @@ export function BattleRoyaleView({
     const colliders: AABB[] = [];
     for (const lm of LANDMARKS) {
       scene.add(buildLandmarkMesh(lm, colliders));
+    }
+
+    // 10 Glowing Animated Jump Pads around the Battle Royale Island
+    const brJumpPads: BuiltJumpPad[] = [];
+    const brPadSpots: Array<[number, number]> = [
+      [0, 12],
+      [28, -22],
+      [-28, 22],
+      [52, 18],
+      [-52, -18],
+      [18, 56],
+      [-18, -56],
+      [74, -44],
+      [-74, 44],
+      [4, -34],
+    ];
+    for (const [px, pz] of brPadSpots) {
+      const py = Math.max(-0.2, brTerrainHeight(px, pz));
+      const built = buildJumpPadMesh(0x22d3ee);
+      built.group.position.set(px, py + 0.04, pz);
+      scene.add(built.group);
+      brJumpPads.push({ ...built, x: px, y: py, z: pz, radius: 2.35, boost: 21.0, cooldown: 0 });
     }
 
     // Instanced Trees (130 pine trees seated flush on ground)
@@ -1714,6 +1738,26 @@ export function BattleRoyaleView({
           playerPos.y = gY;
           playerVelY = 0;
           onGround = true;
+        }
+
+        // Animated Jump Pads: launch skyward across the island!
+        const secNow = now * 0.001;
+        for (const pad of brJumpPads) {
+          if (pad.cooldown > 0) pad.cooldown = Math.max(0, pad.cooldown - dt);
+          pad.ring.scale.setScalar(1 + Math.sin(secNow * 4.5) * 0.09);
+          pad.chevron.position.y = 0.78 + ((secNow * 1.65) % 0.98);
+          (pad.chevron.material as THREE.MeshBasicMaterial).opacity =
+            0.85 - ((secNow * 1.65) % 0.98) * 0.68;
+          if (
+            pad.cooldown <= 0 &&
+            Math.hypot(playerPos.x - pad.x, playerPos.z - pad.z) < pad.radius &&
+            Math.abs(playerPos.y - pad.y) < 1.8
+          ) {
+            playerVelY = pad.boost;
+            onGround = false;
+            pad.cooldown = 0.5;
+            if (soundRef.current) playJumpPadSound();
+          }
         }
 
         camera.position.set(playerPos.x, playerPos.y + EYE_HEIGHT, playerPos.z);

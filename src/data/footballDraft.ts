@@ -78,8 +78,8 @@ export const VARIETY_MODES: VarietyModeDef[] = [
     id: 'balanced',
     labelEn: 'Open Variety',
     labelAr: 'تنوع متوازن',
-    descEn: 'Softer curve so you see more of all 428 players',
-    descAr: 'توزيع أخف لتجربة أكبر عدد من الـ428 لاعباً',
+    descEn: 'Softer curve so you see more of all 431 players',
+    descAr: 'توزيع أخف لتجربة أكبر عدد من الـ431 لاعباً',
     minRating: 0,
     steepness: 0.025,
     wildcardChance: 0.35,
@@ -180,22 +180,25 @@ export const FORMATIONS: FormationDef[] = [
 ];
 
 /**
- * Total Roster = 428 Unique Players:
- *  - 26 user-requested core players (original 18 + 8 newly added; ONLY original players use "jr")
+ * Total Roster = 431 Unique Players:
+ *  - 29 user-requested core players (ONLY original entries use "jr")
  *  - 152 real international / classic football stars (NO "jr")
  *  - 180 English / club players (NO "jr")
  *  - 70 weird / gaming English names (NO "jr")
  */
 const BASE_DRAFT_PLAYERS: DraftPlayer[] = [
-  // ── 1) User-Requested Core Roster (26 Entries — ONLY original entries use "jr") ──
+  // ── 1) User-Requested Core Roster (29 Entries — ONLY original entries use "jr") ──
   { id: 'u-m-azzah', name: 'm.azzah jr', rating: 99, position: 'ST', isCustom: true, group: 'custom' },
   { id: 'u-a-jazi', name: 'a.jazi jr', rating: 99, position: 'CM', isCustom: true, group: 'custom' },
   { id: 'u-b-motiry', name: 'b.motiry jr', rating: 99, position: 'CAM', isCustom: true, group: 'custom' },
   { id: 'u-ronaldih', name: 'ronaldih', rating: 98, position: 'LW', isCustom: true, group: 'custom' },
   { id: 'u-st-guy', name: 'st guy', rating: 98, position: 'ST', isCustom: true, group: 'custom' },
   { id: 'u-creeper', name: 'creeper', rating: 98, position: 'LB', isCustom: true, group: 'custom' },
+  { id: 'u-blocka3', name: 'blocka3', rating: 98, position: 'CB', isCustom: true, group: 'custom' },
   { id: 'u-adel', name: 'adel jr', rating: 97, position: 'GK', isCustom: true, group: 'custom' },
   { id: 'u-cr7', name: 'CR7', rating: 97, position: 'LW', isCustom: true, group: 'custom' },
+  { id: 'u-ssl-in-rl', name: 'ssl in rl', rating: 97, position: 'RW', isCustom: true, group: 'custom' },
+  { id: 'u-3lawy-999', name: '3lawy_999', rating: 97, position: 'RB', isCustom: true, group: 'custom' },
   { id: 'u-fessi', name: 'fessi', rating: 97, position: 'CAM', isCustom: true, group: 'custom' },
   { id: 'u-enderman', name: 'enderman', rating: 97, position: 'CM', isCustom: true, group: 'custom' },
   { id: 'u-bluey', name: 'bluey jr', rating: 96, position: 'CB', isCustom: true, group: 'custom' },

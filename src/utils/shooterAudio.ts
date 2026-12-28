@@ -394,3 +394,47 @@ export function playExplosionSound(): void {
   boom.stop(now + 0.58);
 }
 
+export function playJumpPadSound(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(165, now);
+  osc.frequency.exponentialRampToValueAtTime(760, now + 0.24);
+  osc.frequency.exponentialRampToValueAtTime(520, now + 0.42);
+  g.gain.setValueAtTime(0.02, now);
+  g.gain.linearRampToValueAtTime(0.18, now + 0.04);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(1400, now);
+
+  osc.connect(filter);
+  filter.connect(g);
+  g.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.48);
+
+  const noise = ctx.createBufferSource();
+  noise.buffer = getNoiseBuffer(ctx);
+  const nf = ctx.createBiquadFilter();
+  nf.type = 'bandpass';
+  nf.frequency.setValueAtTime(600, now);
+  nf.frequency.exponentialRampToValueAtTime(2200, now + 0.32);
+  const ng = ctx.createGain();
+  ng.gain.setValueAtTime(0.01, now);
+  ng.gain.linearRampToValueAtTime(0.11, now + 0.06);
+  ng.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+  noise.connect(nf);
+  nf.connect(ng);
+  ng.connect(ctx.destination);
+  noise.start(now);
+  noise.stop(now + 0.38);
+}
+
+

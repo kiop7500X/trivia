@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Calculator,
   Crosshair,
   Crown,
@@ -18,6 +19,7 @@ import {
   Pickaxe,
   Sparkles,
   Store,
+  Swords,
   Trophy,
   Zap,
 } from 'lucide-react';
@@ -40,6 +42,8 @@ interface HomeViewProps {
   onOpenHorror: () => void;
   onOpenChess: () => void;
   onOpenSupermarket: () => void;
+  onOpenCity: () => void;
+  onOpenCardWar: () => void;
   onOpenRecords: () => void;
 }
 
@@ -85,6 +89,8 @@ export function HomeView({
   onOpenHorror,
   onOpenChess,
   onOpenSupermarket,
+  onOpenCity,
+  onOpenCardWar,
   onOpenRecords,
 }: HomeViewProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
@@ -221,6 +227,24 @@ export function HomeView({
             >
               <Store className="h-4 w-4 text-amber-200" aria-hidden="true" />
               <span>{lang === 'ar' ? 'محاكي السوبر ماركت 3D' : 'Supermarket Sim 3D'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenCity}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-emerald-300/50 shadow-sm transition-colors duration-150 hover:bg-emerald-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Building2 className="h-4 w-4 text-lime-200" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'ابنِ مدينتك 3D' : 'Build a City 3D'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenCardWar}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-amber-300/55 shadow-sm transition-colors duration-150 hover:bg-indigo-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Swords className="h-4 w-4 text-amber-300" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'حرب البطاقات' : 'Card War'}</span>
             </button>
 
             <button

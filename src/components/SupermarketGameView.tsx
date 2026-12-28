@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
-  Box,
   Check,
   CreditCard,
   DollarSign,
@@ -11,7 +10,6 @@ import {
   Laptop,
   Lock,
   Minus,
-  Moon,
   Move,
   Package,
   Play,
@@ -20,8 +18,11 @@ import {
   ShoppingBag,
   ShoppingCart,
   Sparkles,
+  Star,
   Store,
   Sun,
+  Sunrise,
+  Sunset,
   Tag,
   TrendingUp,
   UserCheck,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react';
 import * as THREE from 'three';
 import type { Language } from '../types';
+import { ProductIcon } from './supermarket/ProductIcon';
 import {
   CASHIER_COST,
   EXPANSIONS,
@@ -105,11 +107,11 @@ interface CustomerRuntime {
   id: number;
   name: string;
   group: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
-  bagMesh: THREE.Mesh;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  bagMesh: THREE.Group;
   pos: THREE.Vector3;
   yaw: number;
   state: 'ENTERING' | 'BROWSING' | 'TO_CHECKOUT' | 'QUEUED' | 'LEAVING';
@@ -188,71 +190,231 @@ const SHIRT_COLORS = [0xef4444, 0x2563eb, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899
 const PANTS_COLORS = [0x1e293b, 0x334155, 0x3b4d63, 0x44403c, 0x1e3a5f];
 const SKIN_COLORS = [0xf1c27d, 0xe0ac69, 0xc68642, 0xf6d5b0, 0x8d5524];
 
+const HAIR_COLORS = [0x1c1917, 0x3b2314, 0x5c3a21, 0x27272a, 0x713f12, 0x44403c];
+const SHOE_COLORS = [0xf8fafc, 0x1e293b, 0x7c2d12, 0x334155, 0x14532d];
+
+let _personShadowMat: THREE.MeshBasicMaterial | null = null;
+let _personShadowGeo: THREE.CircleGeometry | null = null;
+function getPersonShadowResources() {
+  if (!_personShadowMat) {
+    const cv = document.createElement('canvas');
+    cv.width = 128;
+    cv.height = 128;
+    const ctx = cv.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+      grad.addColorStop(0, 'rgba(0,0,0,0.46)');
+      grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    _personShadowMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+  }
+  if (!_personShadowGeo) {
+    _personShadowGeo = new THREE.CircleGeometry(0.48, 22);
+    _personShadowGeo.rotateX(-Math.PI / 2);
+  }
+  return { mat: _personShadowMat, geo: _personShadowGeo };
+}
+
 function buildPersonMesh(shirtHex: number, pantsHex: number, skinHex: number, apron = false) {
   const group = new THREE.Group();
-  const legGeo = new THREE.BoxGeometry(0.18, 0.72, 0.2);
-  const legMat = new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.8 });
-  const leftLeg = new THREE.Mesh(legGeo, legMat);
-  leftLeg.position.set(-0.11, 0.36, 0);
-  leftLeg.castShadow = true;
-  const rightLeg = new THREE.Mesh(legGeo, legMat);
-  rightLeg.position.set(0.11, 0.36, 0);
-  rightLeg.castShadow = true;
+  const shadowRes = getPersonShadowResources();
+  const contactShadow = new THREE.Mesh(shadowRes.geo, shadowRes.mat);
+  contactShadow.position.y = 0.018;
+  group.add(contactShadow);
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.62 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.72 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.82 });
+  const shoeHex = apron ? 0x111827 : SHOE_COLORS[Math.floor(Math.random() * SHOE_COLORS.length)];
+  const shoeMat = new THREE.MeshStandardMaterial({ color: shoeHex, roughness: 0.55 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
+  const hairHex = HAIR_COLORS[Math.floor(Math.random() * HAIR_COLORS.length)];
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.82 });
 
-  const torsoGeo = new THREE.BoxGeometry(0.44, 0.62, 0.24);
-  const torsoMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.68 });
-  const torso = new THREE.Mesh(torsoGeo, torsoMat);
-  torso.position.y = 1.03;
+  // Articulated leg pivots at hip height (y = 0.80) so walking stride looks completely natural!
+  const makeLeg = (side: -1 | 1) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.105, 0.80, 0);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.074, 0.36, 12), pantsMat);
+    thigh.position.y = -0.18;
+    thigh.castShadow = true;
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.34, 12), pantsMat);
+    calf.position.y = -0.52;
+    calf.castShadow = true;
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.078, 0.23), shoeMat);
+    shoe.position.set(0, -0.735, 0.045);
+    shoe.castShadow = true;
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.024, 0.24), soleMat);
+    sole.position.set(0, -0.785, 0.045);
+    pivot.add(thigh, calf, shoe, sole);
+    return pivot;
+  };
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+
+  // Pelvis / hips & belt
+  const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.19, 0.14, 14), pantsMat);
+  hips.position.y = 0.82;
+  hips.scale.set(1.06, 1, 0.72);
+  hips.castShadow = true;
+  const belt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.197, 0.197, 0.045, 14),
+    new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.45 })
+  );
+  belt.position.y = 0.895;
+  belt.scale.set(1.07, 1, 0.74);
+
+  // Sculpted natural torso (tapered shoulders → waist)
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.18, 0.50, 16), shirtMat);
+  torso.position.y = 1.15;
+  torso.scale.set(1.08, 1, 0.68);
   torso.castShadow = true;
 
-  const headGeo = new THREE.SphereGeometry(0.19, 14, 14);
-  const headMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.65 });
-  const head = new THREE.Mesh(headGeo, headMat);
-  head.position.y = 1.54;
+  // Rounded shoulders cap
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), shirtMat);
+  shoulders.position.y = 1.36;
+  shoulders.scale.set(1.12, 0.36, 0.65);
+
+  // Neck
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.12, 12), skinMat);
+  neck.position.y = 1.46;
+
+  // Articulated arm pivots at shoulder height (y = 1.34)
+  const makeArm = (side: -1 | 1) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.255, 1.34, 0);
+    const shoulderJoint = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), shirtMat);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.27, 10), shirtMat);
+    upper.position.y = -0.14;
+    upper.castShadow = true;
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 0.24, 10), skinMat);
+    forearm.position.y = -0.37;
+    forearm.castShadow = true;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), skinMat);
+    hand.position.y = -0.51;
+    hand.scale.set(0.88, 1.1, 0.72);
+    pivot.add(shoulderJoint, upper, forearm, hand);
+    return pivot;
+  };
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
+
+  // Head with natural oval proportions, ears, nose, expressive eyes, brows & gentle smile
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 1.63;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 18, 16), skinMat);
+  head.scale.set(0.92, 1.07, 0.96);
   head.castShadow = true;
+  headGroup.add(head);
 
-  const hairGeo = new THREE.SphereGeometry(0.2, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 });
-  const hair = new THREE.Mesh(hairGeo, hairMat);
-  hair.position.y = 1.57;
+  const earGeo = new THREE.SphereGeometry(0.032, 8, 8);
+  const earL = new THREE.Mesh(earGeo, skinMat);
+  earL.position.set(-0.14, 0, -0.01);
+  earL.scale.set(0.5, 1, 0.75);
+  const earR = earL.clone();
+  earR.position.x = 0.14;
+  headGroup.add(earL, earR);
 
-  const armGeo = new THREE.BoxGeometry(0.13, 0.54, 0.14);
-  const armMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.7 });
-  const leftArm = new THREE.Mesh(armGeo, armMat);
-  leftArm.position.set(-0.29, 1.03, 0);
-  const rightArm = new THREE.Mesh(armGeo, armMat);
-  rightArm.position.set(0.29, 1.03, 0);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.021, 8, 8), skinMat);
+  nose.position.set(0, -0.012, 0.145);
+  nose.scale.set(0.75, 1.05, 1.1);
+  headGroup.add(nose);
 
-  const bagGeo = new THREE.BoxGeometry(0.26, 0.26, 0.14);
-  const bagMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 });
-  const bagMesh = new THREE.Mesh(bagGeo, bagMat);
-  bagMesh.position.set(0.32, 0.72, 0.12);
+  const scleraMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const irisMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  const eyeGeo = new THREE.SphereGeometry(0.02, 8, 8);
+  const irisGeo = new THREE.SphereGeometry(0.011, 8, 8);
+  for (const s of [-1, 1]) {
+    const sc = new THREE.Mesh(eyeGeo, scleraMat);
+    sc.position.set(s * 0.052, 0.024, 0.13);
+    sc.scale.set(1.05, 0.85, 0.5);
+    const ir = new THREE.Mesh(irisGeo, irisMat);
+    ir.position.set(s * 0.052, 0.024, 0.139);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.012, 0.012), hairMat);
+    brow.position.set(s * 0.052, 0.056, 0.132);
+    headGroup.add(sc, ir, brow);
+  }
+  const smile = new THREE.Mesh(
+    new THREE.TorusGeometry(0.032, 0.006, 6, 12, Math.PI),
+    new THREE.MeshBasicMaterial({ color: 0x7f1d1d })
+  );
+  smile.position.set(0, -0.052, 0.132);
+  smile.rotation.z = Math.PI;
+  headGroup.add(smile);
+
+  // Varied natural hairstyles
+  const hairStyle = apron ? 0 : Math.floor(Math.random() * 3);
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.162, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairMat
+  );
+  hairCap.scale.set(0.95, 1.04, 1.0);
+  hairCap.position.set(0, 0.022, -0.01);
+  headGroup.add(hairCap);
+  if (hairStyle === 1) {
+    // Longer back hair / bob
+    const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.12), hairMat);
+    backHair.position.set(0, -0.04, -0.105);
+    headGroup.add(backHair);
+  } else if (hairStyle === 2) {
+    // Stylish hair bun
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), hairMat);
+    bun.position.set(0, 0.08, -0.16);
+    headGroup.add(bun);
+  }
+
+  // Stylish shopping bag with handle (shown once shopper picks items)
+  const bagMesh = new THREE.Group();
+  const bagBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.26, 0.28, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85 })
+  );
+  const bagHandle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.075, 0.012, 6, 12, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+  );
+  bagHandle.position.y = 0.14;
+  bagMesh.add(bagBody, bagHandle);
+  bagMesh.position.set(0.02, -0.62, 0.05);
   bagMesh.visible = false;
+  rightArm.add(bagMesh);
 
   if (apron) {
     const apronMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 0.52, 0.04),
-      new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.6 })
+      new THREE.BoxGeometry(0.36, 0.54, 0.03),
+      new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.62 })
     );
-    apronMesh.position.set(0, 0.96, 0.13);
+    apronMesh.position.set(0, 1.0, 0.145);
     group.add(apronMesh);
+    const pocket = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.12, 0.02),
+      new THREE.MeshStandardMaterial({ color: 0x047857, roughness: 0.6 })
+    );
+    pocket.position.set(0, 0.94, 0.165);
+    group.add(pocket);
     const cap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.2, 0.1, 14),
+      new THREE.CylinderGeometry(0.155, 0.165, 0.09, 16),
       new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.55 })
     );
-    cap.position.y = 1.72;
-    group.add(cap);
+    cap.position.set(0, 0.14, 0);
+    const visor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.02, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.5 })
+    );
+    visor.position.set(0, 0.105, 0.155);
+    headGroup.add(cap, visor);
   }
 
-  // Simple friendly eyes
-  const eyeGeo = new THREE.SphereGeometry(0.025, 6, 6);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
-  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(-0.06, 1.56, 0.17);
-  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeR.position.set(0.06, 1.56, 0.17);
-
-  group.add(leftLeg, rightLeg, torso, head, hair, leftArm, rightArm, bagMesh, eyeL, eyeR);
+  group.add(leftLeg, rightLeg, hips, belt, torso, shoulders, neck, leftArm, rightArm, headGroup);
   return { group, leftLeg, rightLeg, leftArm, rightArm, bagMesh };
 }
 
@@ -301,11 +463,12 @@ export function SupermarketGameView({
   const [hasRestocker, setHasRestocker] = useState(initialSave.hasRestocker);
   const [prices, setPrices] = useState<Record<ProductId, number>>(initialSave.prices);
   const [storeOpen, setStoreOpen] = useState(true);
-  const [clockText, setClockText] = useState('08:00');
+  const [clockText, setClockText] = useState('06:30');
+  const [dayProgressPct, setDayProgressPct] = useState(0);
   const [queueCount, setQueueCount] = useState(0);
   const [boxCount, setBoxCount] = useState(initialSave.boxes.length);
   const [carriedInfo, setCarriedInfo] = useState<{ productId: ProductId; qty: number } | null>(null);
-  const [prompt, setPrompt] = useState<{ key: string; text: string; action: string } | null>(null);
+  const [prompt, setPrompt] = useState<{ key: string; text: string; action: string; productId?: ProductId } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [tabletOpen, setTabletOpen] = useState(false);
   const [tabletTab, setTabletTab] = useState<'order' | 'prices' | 'upgrade' | 'staff'>('order');
@@ -313,6 +476,8 @@ export function SupermarketGameView({
   const [daySummary, setDaySummary] = useState<DaySummary | null>(null);
   const [moveMode, setMoveMode] = useState(false);
   const [movingShelfId, setMovingShelfId] = useState<string | null>(null);
+  const [isSprinting, setIsSprinting] = useState(false);
+  const [storeRating, setStoreRating] = useState(4.6);
   const [stockSnapshot, setStockSnapshot] = useState<Record<ProductId, number>>(() => {
     const out = {} as Record<ProductId, number>;
     for (const p of PRODUCTS) out[p.id] = 0;
@@ -351,6 +516,7 @@ export function SupermarketGameView({
     carried: { productId: ProductId; qty: number } | null;
     storeOpen: boolean;
     clockMins: number;
+    sunsetWarned: boolean;
     dayRevenue: number;
     dayCost: number;
     dayServed: number;
@@ -387,7 +553,8 @@ export function SupermarketGameView({
     boxes: [...initialSave.boxes],
     carried: null,
     storeOpen: true,
-    clockMins: 8 * 60,
+    clockMins: 6.5 * 60, // 06:30 Sunrise!
+    sunsetWarned: false,
     dayRevenue: 0,
     dayCost: 0,
     dayServed: 0,
@@ -481,15 +648,27 @@ export function SupermarketGameView({
         return;
       }
       grantCash(-p.boxCost, false);
-      const slotIdx = g.boxes.length % 10;
-      const row = Math.floor(slotIdx / 5);
-      const col = slotIdx % 5;
+      // Place delivery boxes in a clean non-overlapping grid on the yellow delivery pad
+      let bx = -5.1;
+      let bz = 7.0;
+      for (let slot = 0; slot < 24; slot++) {
+        const col = slot % 6;
+        const row = Math.floor(slot / 6);
+        const candX = -5.2 + col * 0.86;
+        const candZ = 6.9 + row * 0.82;
+        const occupied = g.boxes.some((eb) => Math.hypot(eb.x - candX, eb.z - candZ) < 0.62);
+        if (!occupied) {
+          bx = candX;
+          bz = candZ;
+          break;
+        }
+      }
       g.boxes.push({
         id: g.nextBoxId++,
         productId,
         qty: p.boxQty,
-        x: -5.2 + col * 0.92,
-        z: 7.2 + row * 0.92,
+        x: bx,
+        z: bz,
       });
       g.dirtyBoxes = true;
       setBoxCount(g.boxes.length);
@@ -675,7 +854,8 @@ export function SupermarketGameView({
     const g = gameRef.current;
     g.save.day += 1;
     g.save.daysOpen += 1;
-    g.clockMins = 8 * 60;
+    g.clockMins = 6.5 * 60; // Fresh 06:30 Sunrise!
+    g.sunsetWarned = false;
     g.dayRevenue = 0;
     g.dayCost = 0;
     g.dayServed = 0;
@@ -683,12 +863,18 @@ export function SupermarketGameView({
     g.dayXp = 0;
     g.storeOpen = true;
     g.dirtySign = true;
+    // Clear lingering customers cleanly for the new morning
+    g.customers.forEach((c) => c.group.parent?.remove(c.group));
+    g.customers.length = 0;
+    g.spawnTimer = 2.0;
+    setQueueCount(0);
     setDay(g.save.day);
     setStoreOpen(true);
-    setClockText('08:00');
+    setClockText('06:30');
+    setDayProgressPct(0);
     setDaySummary(null);
     persistNow();
-    showToast(isAr ? `صباح الخير! اليوم ${g.save.day}` : `Good morning! Day ${g.save.day}`);
+    showToast(isAr ? `أشرقت الشمس! بدأ اليوم ${g.save.day}` : `Sunrise! Day ${g.save.day} has begun`);
   }, [isAr, persistNow, showToast]);
 
   const endDayNow = useCallback(() => {
@@ -716,6 +902,12 @@ export function SupermarketGameView({
     g.shelves = buildInitialShelves();
     g.boxes = [...def.boxes];
     g.carried = null;
+    g.clockMins = 6.5 * 60;
+    g.sunsetWarned = false;
+    g.storeOpen = true;
+    g.customers.forEach((c) => c.group.parent?.remove(c.group));
+    g.customers.length = 0;
+    g.spawnTimer = 2.0;
     g.dirtyShelves = true;
     g.dirtyBoxes = true;
     g.dirtyExpansion = true;
@@ -731,6 +923,11 @@ export function SupermarketGameView({
     setHasRestocker(false);
     setPrices(def.prices);
     setCarriedInfo(null);
+    setStoreOpen(true);
+    setClockText('06:30');
+    setDayProgressPct(0);
+    setStoreRating(4.6);
+    setQueueCount(0);
     setDaySummary(null);
     saveSupermarketState(def);
     syncStockCounts();
@@ -1416,11 +1613,9 @@ export function SupermarketGameView({
       shelfUnitGroups.set(u.unitId, { group: grp, expansionLevel: u.expansionLevel, x: ux, z: uz, rotY: urot });
     }
 
-    // Glowing footprint frame shown under any shelf being moved!
-    const moveGhostRing = new THREE.Mesh(
-      track(new THREE.BoxGeometry(2.75, 0.08, 1.1)),
-      track(new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.45 }))
-    );
+    // Glowing footprint frame shown under any shelf being moved (emerald = valid, rose = blocked!)
+    const moveGhostMat = track(new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.45 }));
+    const moveGhostRing = new THREE.Mesh(track(new THREE.BoxGeometry(2.75, 0.08, 1.1)), moveGhostMat);
     moveGhostRing.visible = false;
     scene.add(moveGhostRing);
 
@@ -1430,12 +1625,10 @@ export function SupermarketGameView({
     scene.add(boxesGroup);
     const boxGeo = track(new THREE.BoxGeometry(0.66, 0.48, 0.56));
 
-    // Player hands holding a cardboard box (first-person view!)
+    // Player hands holding a cardboard box (reuses single material — zero leaks!)
     const heldBoxGroup = new THREE.Group();
-    const heldBoxMesh = new THREE.Mesh(
-      track(new THREE.BoxGeometry(0.46, 0.34, 0.38)),
-      track(new THREE.MeshStandardMaterial({ map: cardboardTexMap.bread, roughness: 0.75 }))
-    );
+    const heldBoxMat = track(new THREE.MeshStandardMaterial({ map: cardboardTexMap.bread, roughness: 0.75 }));
+    const heldBoxMesh = new THREE.Mesh(track(new THREE.BoxGeometry(0.46, 0.34, 0.38)), heldBoxMat);
     heldBoxMesh.position.set(0.32, -0.34, -0.68);
     heldBoxMesh.rotation.set(0.12, -0.22, 0);
     heldBoxGroup.add(heldBoxMesh);
@@ -1445,7 +1638,7 @@ export function SupermarketGameView({
 
     // NPC Staff meshes (Cashier & Restocker)
     const cashierNpc = buildPersonMesh(0x059669, 0x0f172a, 0xe0ac69, true);
-    cashierNpc.group.position.set(4.15, 0, 3.2);
+    cashierNpc.group.position.set(4.25, 0, 3.2);
     cashierNpc.group.rotation.y = -Math.PI / 2;
     cashierNpc.group.visible = false;
     scene.add(cashierNpc.group);
@@ -1455,15 +1648,92 @@ export function SupermarketGameView({
     restockerNpc.group.visible = false;
     scene.add(restockerNpc.group);
 
-    // Helper: rebuild product items displayed on every visible shelf
+    // Per-shelf local product group so items MOVE & ROTATE WITH the shelf in real time!
+    const shelfUnitProducts = new Map<string, THREE.Group>();
+    const shelfBounceTimers = new Map<string, number>();
+    shelfUnitGroups.forEach((info, unitId) => {
+      const pg = new THREE.Group();
+      info.group.add(pg);
+      shelfUnitProducts.set(unitId, pg);
+    });
+
+    // Flying 3D item arcs + expanding glow rings when stocking shelves!
+    const fxGroup = new THREE.Group();
+    scene.add(fxGroup);
+    const ringFxGeo = track(new THREE.RingGeometry(0.12, 0.24, 24));
+    ringFxGeo.rotateX(-Math.PI / 2);
+    const flyingItems: Array<{
+      mesh: THREE.Mesh;
+      start: THREE.Vector3;
+      end: THREE.Vector3;
+      age: number;
+      dur: number;
+    }> = [];
+    const burstRings: Array<{
+      mesh: THREE.Mesh;
+      mat: THREE.MeshBasicMaterial;
+      age: number;
+      dur: number;
+    }> = [];
+    let boxPickupTimer = 0;
+    let boxTossTimer = 0;
+    let walkBobPhase = 0;
+    let targetFov = 68;
+    const _handWorld = new THREE.Vector3();
+    const _shelfWorld = new THREE.Vector3();
+
+    const spawnStockEffect = (productId: ProductId, unitId: string, bayIndex: number, countToLaunch: number) => {
+      const info = shelfUnitGroups.get(unitId);
+      if (!info) return;
+      const bayY = bayIndex === 0 ? 0.85 : bayIndex === 1 ? 1.32 : 1.82;
+      _handWorld.set(0.32, -0.25, -0.65).applyMatrix4(camera.matrixWorld);
+      const launches = Math.min(4, Math.max(1, countToLaunch));
+      for (let i = 0; i < launches; i++) {
+        const mesh = new THREE.Mesh(productGeoMap[productId], productMatMap[productId]);
+        const end = new THREE.Vector3(
+          info.x + (Math.random() - 0.5) * 1.1,
+          bayY + (Math.random() - 0.5) * 0.1,
+          info.z + (Math.random() - 0.5) * 0.35
+        );
+        mesh.position.copy(_handWorld);
+        fxGroup.add(mesh);
+        flyingItems.push({
+          mesh,
+          start: _handWorld.clone(),
+          end,
+          age: -i * 0.06,
+          dur: 0.34,
+        });
+      }
+      _shelfWorld.set(info.x, bayY, info.z);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringFxGeo, ringMat);
+      ring.position.copy(_shelfWorld);
+      fxGroup.add(ring);
+      burstRings.push({ mesh: ring, mat: ringMat, age: 0, dur: 0.42 });
+      shelfBounceTimers.set(unitId, 0.28);
+      boxTossTimer = 0.22;
+    };
+
+    // Helper: rebuild product items inside each shelf unit's LOCAL group
     const rebuildShelfProducts = () => {
       while (shelfProductsGroup.children.length > 0) {
         shelfProductsGroup.remove(shelfProductsGroup.children[0]);
       }
+      shelfUnitProducts.forEach((pg) => {
+        while (pg.children.length > 0) pg.remove(pg.children[0]);
+      });
       for (const s of g.shelves) {
         if (s.expansionLevel > g.save.storeExpansion || !s.productId || s.count <= 0) continue;
-        const unit = shelfUnitGroups.get(s.id.replace(/_b\d+$/, ''));
-        if (!unit) continue;
+        const unitId = s.id.replace(/_b\d+$/, '');
+        const pg = shelfUnitProducts.get(unitId);
+        if (!pg) continue;
         const p = PRODUCT_BY_ID[s.productId];
         const bayY =
           s.kind === 'bakery'
@@ -1483,12 +1753,9 @@ export function SupermarketGameView({
           const lx = -0.78 + col * spacingX;
           const lz = s.kind === 'gondola' ? 0.22 - row * 0.24 : 0.14 - row * 0.22;
           const mesh = new THREE.Mesh(productGeoMap[p.id], productMatMap[p.id]);
-          const localVec = new THREE.Vector3(lx, bayY + p.size[1] / 2, lz);
-          localVec.applyAxisAngle(new THREE.Vector3(0, 1, 0), unit.rotY);
-          mesh.position.set(unit.x + localVec.x, localVec.y, unit.z + localVec.z);
-          mesh.rotation.y = unit.rotY;
+          mesh.position.set(lx, bayY + p.size[1] / 2, lz);
           mesh.castShadow = true;
-          shelfProductsGroup.add(mesh);
+          pg.add(mesh);
         }
       }
       g.dirtyShelves = false;
@@ -1604,6 +1871,9 @@ export function SupermarketGameView({
       return best;
     };
 
+    let checkShelfValid: (uid: string, x: number, z: number, rotY: number) => boolean = () => true;
+    let movingShelfOrigin: { x: number; z: number; rotY: number } | null = null;
+
     const doInteract = (stockAll = false) => {
       if (tabletRef.current || checkoutRef.current || summaryRef.current) return;
 
@@ -1613,19 +1883,33 @@ export function SupermarketGameView({
           const uid = movingShelfRef.current;
           const info = shelfUnitGroups.get(uid);
           if (info) {
+            if (!checkShelfValid(uid, info.x, info.z, info.rotY)) {
+              if (soundRef.current) smSound.error();
+              showToast(
+                langRef.current === 'ar'
+                  ? 'لا يمكن وضع الرف هنا — ابتعد عن الجدران أو الرفوف الأخرى أو المدخل'
+                  : 'Cannot place shelf here — clear walls, doorway, and other shelves'
+              );
+              return;
+            }
             if (!g.save.shelfLayout) g.save.shelfLayout = {};
             g.save.shelfLayout[uid] = { x: info.x, z: info.z, rotY: info.rotY };
             g.dirtyShelves = true;
             persistNow();
             if (soundRef.current) smSound.thud();
-            showToast(isAr ? 'تم تثبيت الرف في مكانه الجديد!' : 'Shelf placed & saved!');
+            showToast(langRef.current === 'ar' ? 'تم تثبيت الرف في مكانه الجديد!' : 'Shelf placed & saved!');
           }
+          movingShelfOrigin = null;
           movingShelfRef.current = null;
           setMovingShelfId(null);
           moveGhostRing.visible = false;
         } else {
           const found = findNearestShelfUnit();
           if (found) {
+            const foundInfo = shelfUnitGroups.get(found.unitId);
+            movingShelfOrigin = foundInfo
+              ? { x: foundInfo.x, z: foundInfo.z, rotY: foundInfo.rotY }
+              : null;
             movingShelfRef.current = found.unitId;
             setMovingShelfId(found.unitId);
             if (soundRef.current) smSound.pop();
@@ -1641,11 +1925,10 @@ export function SupermarketGameView({
         g.carried = { productId: t.box.productId, qty: t.box.qty };
         g.boxes = g.boxes.filter((b) => b.id !== t.box!.id);
         g.dirtyBoxes = true;
-        heldBoxMesh.material = new THREE.MeshStandardMaterial({
-          map: cardboardTexMap[g.carried.productId],
-          roughness: 0.75,
-        });
+        heldBoxMat.map = cardboardTexMap[g.carried.productId];
+        heldBoxMat.needsUpdate = true;
         heldBoxGroup.visible = true;
+        boxPickupTimer = 0.28;
         setCarriedInfo({ ...g.carried });
         if (soundRef.current) smSound.thud();
         persistNow();
@@ -1657,10 +1940,13 @@ export function SupermarketGameView({
         const space = s.maxCount - s.count;
         const moveQty = stockAll ? Math.min(space, g.carried.qty) : 1;
         if (moveQty <= 0) return;
-        s.productId = g.carried.productId;
+        const stockedProductId = g.carried.productId;
+        const unitId = s.id.replace(/_b\d+$/, '');
+        s.productId = stockedProductId;
         s.count += moveQty;
         g.carried.qty -= moveQty;
         g.dirtyShelves = true;
+        spawnStockEffect(stockedProductId, unitId, s.bayIndex, moveQty);
         if (soundRef.current) smSound.pop();
         if (g.carried.qty <= 0) {
           g.carried = null;
@@ -1750,11 +2036,19 @@ export function SupermarketGameView({
           const uid = movingShelfRef.current;
           const info = shelfUnitGroups.get(uid);
           if (info) {
+            if (!checkShelfValid(uid, info.x, info.z, info.rotY) && movingShelfOrigin) {
+              info.x = movingShelfOrigin.x;
+              info.z = movingShelfOrigin.z;
+              info.rotY = movingShelfOrigin.rotY;
+              info.group.position.set(info.x, 0, info.z);
+              info.group.rotation.y = info.rotY;
+            }
             if (!g.save.shelfLayout) g.save.shelfLayout = {};
             g.save.shelfLayout[uid] = { x: info.x, z: info.z, rotY: info.rotY };
             g.dirtyShelves = true;
             persistNow();
           }
+          movingShelfOrigin = null;
           movingShelfRef.current = null;
           setMovingShelfId(null);
           moveGhostRing.visible = false;
@@ -1784,13 +2078,20 @@ export function SupermarketGameView({
       refreshStock: syncStockCounts,
     };
 
-    // Controls (Pointer-lock + Drag-look fallback + WASD)
+    // ── Bullet-proof Input & Focus Recovery (fixes stuck movement on minimize/alt-tab!) ──
     const keys = new Set<string>();
     let isDragging = false;
     let lastX = 0;
     let lastY = 0;
+    const clearInputs = () => {
+      keys.clear();
+      isDragging = false;
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) && startedRef.current && !tabletRef.current) {
+        e.preventDefault();
+      }
       keys.add(e.code);
       if (!startedRef.current || tabletRef.current || checkoutRef.current || summaryRef.current) return;
       if (e.code === 'KeyE') doInteract(false);
@@ -1801,6 +2102,14 @@ export function SupermarketGameView({
       if (e.code === 'KeyR') g.actionFn.rotateShelf?.();
     };
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
+    const onPointerLockChange = () => {
+      if (document.pointerLockElement !== renderer.domElement) {
+        isDragging = false;
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) clearInputs();
+    };
 
     const onMouseDown = (e: MouseEvent) => {
       if (!startedRef.current || tabletRef.current || checkoutRef.current || summaryRef.current) return;
@@ -1809,7 +2118,11 @@ export function SupermarketGameView({
         lastX = e.clientX;
         lastY = e.clientY;
         if (document.pointerLockElement !== renderer.domElement) {
-          renderer.domElement.requestPointerLock?.();
+          try {
+            renderer.domElement.requestPointerLock?.();
+          } catch {
+            // iframe fallback uses drag-look smoothly
+          }
         }
       }
     };
@@ -1827,6 +2140,7 @@ export function SupermarketGameView({
       }
     };
     const onResize = () => {
+      clearInputs();
       const nw = mount.clientWidth || window.innerWidth;
       const nh = mount.clientHeight || window.innerHeight;
       camera.aspect = nw / nh;
@@ -1836,6 +2150,9 @@ export function SupermarketGameView({
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearInputs);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
     renderer.domElement.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
@@ -1846,11 +2163,81 @@ export function SupermarketGameView({
     rebuildShelfProducts();
     rebuildDeliveryBoxes();
 
+    // ── Exact Solid AABB Hitbox Solver (Wall Slabs + Rotated Shelves + Counter + PC + Cars + Shops!) ──
+    const overlapsBox = (px: number, pz: number, r: number, cx: number, cz: number, hw: number, hd: number) =>
+      px + r > cx - hw && px - r < cx + hw && pz + r > cz - hd && pz - r < cz + hd;
+
+    const getShelfHalfExtents = (rotY: number): [number, number] => {
+      const sideways = Math.abs(Math.sin(rotY)) > 0.5;
+      return sideways ? [0.46, 1.32] : [1.32, 0.46];
+    };
+
+    const isShelfPlacementValid = (uid: string, x: number, z: number, rotY: number) => {
+      const [hw, hd] = getShelfHalfExtents(rotY);
+      // Keep clear of store walls
+      if (x - hw < -7.0 || x + hw > 7.5 || z - hd < -5.7 || z + hd > 4.2) return false;
+      // Keep clear of front doorway corridor
+      if (overlapsBox(x, z, 0, 0, 4.4, hw + 1.5, hd + 1.0)) return false;
+      // Keep clear of checkout counter
+      if (overlapsBox(x, z, 0.2, 3.2, 3.2, hw + 0.72, hd + 1.35)) return false;
+      // Keep clear of PC desk
+      if (overlapsBox(x, z, 0.2, 6.4, 4.15, hw + 0.9, hd + 0.55)) return false;
+      // Keep clear of other visible shelves
+      let hitOther = false;
+      shelfUnitGroups.forEach((other, otherId) => {
+        if (hitOther || otherId === uid || other.expansionLevel > g.save.storeExpansion) return;
+        const [ohw, ohd] = getShelfHalfExtents(other.rotY);
+        if (overlapsBox(x, z, 0.08, other.x, other.z, hw + ohw, hd + ohd)) hitOther = true;
+      });
+      return !hitOther;
+    };
+    checkShelfValid = isShelfPlacementValid;
+
+    const isBlockedAt = (px: number, pz: number): boolean => {
+      const r = 0.34;
+      // Outer neighborhood bounds
+      if (px < -30 || px > 30 || pz < -18 || pz > 35) return true;
+      // Exact supermarket solid wall slabs (generous open doorway x ∈ [-1.52, 1.52] at z = 5.55!)
+      if (overlapsBox(px, pz, r, 0.3, -6.05, 7.85, 0.19)) return true; // back wall
+      if (overlapsBox(px, pz, r, -7.35, -0.25, 0.19, 5.95)) return true; // left wall
+      if (overlapsBox(px, pz, r, 7.95, -0.25, 0.19, 5.95)) return true; // right wall
+      if (overlapsBox(px, pz, r, -4.5, 5.55, 2.95, 0.20)) return true; // front-left glass wall
+      if (overlapsBox(px, pz, r, 4.75, 5.55, 3.20, 0.20)) return true; // front-right glass wall
+      // Checkout counter & PC desk
+      if (overlapsBox(px, pz, r, 3.2, 3.2, 0.65, 1.28)) return true;
+      if (overlapsBox(px, pz, r, 6.4, 4.15, 0.82, 0.45)) return true;
+      // All visible shelf units (skip the one currently being carried!)
+      let shelfHit = false;
+      shelfUnitGroups.forEach((info, uid) => {
+        if (shelfHit || info.expansionLevel > g.save.storeExpansion || uid === movingShelfRef.current) return;
+        const [hw, hd] = getShelfHalfExtents(info.rotY);
+        if (overlapsBox(px, pz, r, info.x, info.z, hw, hd)) shelfHit = true;
+      });
+      if (shelfHit) return true;
+      // Parked cars in east parking lot
+      for (const cz of [-2.2, 1.0, 4.2]) {
+        if (overlapsBox(px, pz, r, 19.5, cz, 2.05, 0.98)) return true;
+      }
+      // Park fountain across the crosswalk
+      if (Math.hypot(px, pz - 28) < 2.65 + r) return true;
+      // Neighboring shops across boulevard
+      for (const bx of [-23, -12.5, 13.5, 24.5]) {
+        if (overlapsBox(px, pz, r, bx, 27.5, 4.45, 3.45)) return true;
+      }
+      return false;
+    };
+
     let rafId = 0;
     let lastTime = performance.now();
     let uiTimer = 0;
     let elapsed = 0;
     let doorSlide = 0;
+    const skyBgColor = new THREE.Color(0xfdba74);
+    const skyRiseColor = new THREE.Color(0xfdba74);
+    const skyDayColor = new THREE.Color(0x87ceeb);
+    const skySetColor = new THREE.Color(0xfb923c);
+    const skyDuskColor = new THREE.Color(0x1e293b);
+    scene.background = skyBgColor;
 
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
@@ -1872,63 +2259,113 @@ export function SupermarketGameView({
         g.dirtyStaff = false;
       }
 
-      // First-person movement with full 4-sided store exterior + large walkable neighborhood!
+      // First-person movement with separate X/Z axis sliding + smooth Sprint & head-bob!
+      let movingNow = false;
+      let sprintingNow = false;
       if (startedRef.current && !tabletRef.current && !checkoutRef.current && !summaryRef.current) {
         const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
         const strafe = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
         if (fwd !== 0 || strafe !== 0) {
-          const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 7.8 : 4.8;
+          movingNow = true;
+          sprintingNow = keys.has('ShiftLeft') || keys.has('ShiftRight');
+          const speed = sprintingNow ? 8.6 : 4.9;
           const sin = Math.sin(yaw);
           const cos = Math.cos(yaw);
-          const nx = Math.max(-30, Math.min(30, playerPos.x + (-sin * fwd + cos * strafe) * speed * dt));
-          const nz = Math.max(-18, Math.min(35, playerPos.z + (-cos * fwd - sin * strafe) * speed * dt));
-
-          const prevX = playerPos.x;
-          const prevZ = playerPos.z;
-          const inBuildingX = (x: number) => x > -7.75 && x < 8.35;
-          const inBuildingZ = (z: number) => z > -6.35 && z < 5.95;
-
-          let blocked = false;
-          // Back wall & left/right exterior walls
-          if (inBuildingX(nx) && inBuildingZ(nz)) {
-            const wasInside = prevX > -7.2 && prevX < 7.8 && prevZ > -5.9 && prevZ < 5.35;
-            if (!wasInside) {
-              // Entering only allowed through front glass doorway (x in -1.4..1.4, z near 5.55)
-              const enteringDoor = prevZ >= 5.35 && Math.abs(nx) < 1.42;
-              if (!enteringDoor) blocked = true;
-            }
-          } else {
-            const wasInside = prevX > -7.2 && prevX < 7.8 && prevZ > -5.9 && prevZ < 5.35;
-            if (wasInside) {
-              // Exiting only allowed through front glass doorway
-              const exitingDoor = nz >= 5.35 && Math.abs(nx) < 1.42;
-              if (!exitingDoor) blocked = true;
-            }
+          const stepX = (-sin * fwd + cos * strafe) * speed * dt;
+          const stepZ = (-cos * fwd - sin * strafe) * speed * dt;
+          if (!isBlockedAt(playerPos.x + stepX, playerPos.z)) {
+            playerPos.x += stepX;
           }
-
-          if (!blocked) {
-            playerPos.x = nx;
-            playerPos.z = nz;
+          if (!isBlockedAt(playerPos.x, playerPos.z + stepZ)) {
+            playerPos.z += stepZ;
           }
-          // Subtle box bob while walking
-          heldBoxMesh.position.y = -0.34 + Math.sin(elapsed * 9) * 0.014;
+          walkBobPhase += dt * (sprintingNow ? 14.5 : 9.2);
+        }
+      }
+      targetFov = sprintingNow ? 75.5 : 68;
+      if (Math.abs(camera.fov - targetFov) > 0.08) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8.5);
+        camera.updateProjectionMatrix();
+      }
+      const bobY = movingNow ? Math.sin(walkBobPhase) * (sprintingNow ? 0.055 : 0.028) : 0;
+
+      // Held box animations: smooth pickup lift, stocking toss recoil & walking sway
+      if (boxPickupTimer > 0) boxPickupTimer = Math.max(0, boxPickupTimer - dt);
+      if (boxTossTimer > 0) boxTossTimer = Math.max(0, boxTossTimer - dt);
+      const liftOffset = boxPickupTimer > 0 ? -((boxPickupTimer / 0.28) ** 2) * 0.42 : 0;
+      const tossPulse = boxTossTimer > 0 ? Math.sin((boxTossTimer / 0.22) * Math.PI) : 0;
+      heldBoxMesh.position.set(
+        0.32 + (movingNow ? Math.cos(walkBobPhase * 0.5) * 0.012 : 0),
+        -0.34 + liftOffset + tossPulse * 0.09 + (movingNow ? Math.sin(walkBobPhase) * (sprintingNow ? 0.028 : 0.015) : 0),
+        -0.68 - tossPulse * 0.14
+      );
+      heldBoxMesh.rotation.set(0.12 - tossPulse * 0.42, -0.22, tossPulse * 0.08);
+
+      // Update flying 3D item arcs into shelves
+      for (let i = flyingItems.length - 1; i >= 0; i--) {
+        const fi = flyingItems[i];
+        fi.age += dt;
+        if (fi.age < 0) {
+          fi.mesh.visible = false;
+          continue;
+        }
+        fi.mesh.visible = true;
+        const t = Math.min(1, fi.age / fi.dur);
+        const ease = 1 - (1 - t) * (1 - t);
+        fi.mesh.position.lerpVectors(fi.start, fi.end, ease);
+        fi.mesh.position.y += Math.sin(t * Math.PI) * 0.72;
+        fi.mesh.rotation.y += dt * 11;
+        fi.mesh.rotation.x += dt * 5;
+        const sc = 1 + Math.sin(t * Math.PI) * 0.22;
+        fi.mesh.scale.setScalar(sc);
+        if (t >= 1) {
+          fxGroup.remove(fi.mesh);
+          flyingItems.splice(i, 1);
         }
       }
 
-      // Live preview when carrying/moving a shelf unit!
+      // Update expanding sparkle rings on stocked shelves
+      for (let i = burstRings.length - 1; i >= 0; i--) {
+        const br = burstRings[i];
+        br.age += dt;
+        const t = Math.min(1, br.age / br.dur);
+        br.mesh.scale.setScalar(1 + t * 3.4);
+        br.mat.opacity = (1 - t) * 0.9;
+        if (t >= 1) {
+          fxGroup.remove(br.mesh);
+          br.mat.dispose();
+          burstRings.splice(i, 1);
+        }
+      }
+
+      // Gentle pop-bounce on shelf product groups when newly stocked
+      shelfBounceTimers.forEach((rem, uid) => {
+        const next = Math.max(0, rem - dt);
+        const pg = shelfUnitProducts.get(uid);
+        if (pg) {
+          const p = next > 0 ? Math.sin((next / 0.28) * Math.PI) * 0.08 : 0;
+          pg.scale.set(1 + p * 0.4, 1 + p * 1.4, 1 + p * 0.4);
+        }
+        if (next <= 0) shelfBounceTimers.delete(uid);
+        else shelfBounceTimers.set(uid, next);
+      });
+
+      // Live preview when carrying/moving a shelf unit (products move WITH the shelf!)
       if (movingShelfRef.current) {
         const info = shelfUnitGroups.get(movingShelfRef.current);
         if (info) {
-          const rawX = playerPos.x - Math.sin(yaw) * 2.55;
-          const rawZ = playerPos.z - Math.cos(yaw) * 2.55;
+          const rawX = playerPos.x - Math.sin(yaw) * 2.6;
+          const rawZ = playerPos.z - Math.cos(yaw) * 2.6;
           const snapX = Math.max(-5.8, Math.min(6.4, Math.round(rawX * 4) / 4));
-          const snapZ = Math.max(-4.6, Math.min(2.1, Math.round(rawZ * 4) / 4));
+          const snapZ = Math.max(-4.8, Math.min(2.6, Math.round(rawZ * 4) / 4));
           info.x = snapX;
           info.z = snapZ;
           info.group.position.set(snapX, 0, snapZ);
           info.group.rotation.y = info.rotY;
           moveGhostRing.position.set(snapX, 0.04, snapZ);
           moveGhostRing.rotation.y = info.rotY;
+          const valid = isShelfPlacementValid(movingShelfRef.current, snapX, snapZ, info.rotY);
+          moveGhostMat.color.setHex(valid ? 0x34d399 : 0xf43f5e);
           moveGhostRing.visible = true;
         }
       } else {
@@ -1948,32 +2385,50 @@ export function SupermarketGameView({
         if (cl.position.x > 62) cl.position.x = -62;
       }
 
-      camera.position.copy(playerPos);
+      camera.position.set(playerPos.x, playerPos.y + bobY, playerPos.z);
       camEuler.set(pitch, yaw, 0, 'YXZ');
       camera.quaternion.setFromEuler(camEuler);
 
-      // Day clock & lighting progression (08:00 -> 21:00)
+      // ── Sunrise (06:30) → Noon (12:30) → Sunset (19:30 Auto-Close!) ──
       if (startedRef.current && g.storeOpen && !summaryRef.current && !tabletRef.current) {
-        g.clockMins += dt * 4.5; // ~3 min real time per full store day
-        if (g.clockMins >= 21 * 60) {
-          g.clockMins = 21 * 60;
+        g.clockMins += dt * 4.5; // ~2.9 min per full sunrise-to-sunset day
+        if (g.clockMins >= 18 * 60 && !g.sunsetWarned) {
+          g.sunsetWarned = true;
+          showToast(
+            langRef.current === 'ar'
+              ? 'اقترب الغروب! سيغلق المحل تلقائياً الساعة 19:30'
+              : 'Sunset approaching! Store closes automatically at 19:30'
+          );
+        }
+        if (g.clockMins >= 19.5 * 60) {
+          g.clockMins = 19.5 * 60;
+          if (soundRef.current) smSound.chime();
           endDayNow();
         }
       }
-      const dayT = Math.max(0, Math.min(1, (g.clockMins - 8 * 60) / (13 * 60)));
-      const sunAngle = 0.35 + dayT * Math.PI * 0.72;
-      sun.position.set(Math.cos(sunAngle) * 24, Math.max(4, Math.sin(sunAngle) * 26), 20);
+      const dayT = Math.max(0, Math.min(1, (g.clockMins - 6.5 * 60) / (13 * 60)));
+      const sunAngle = dayT * Math.PI;
+      sun.position.set(Math.cos(sunAngle) * 28, Math.max(2.5, Math.sin(sunAngle) * 26), 18);
       let lampPower = 0;
-      if (dayT < 0.72) {
-        scene.background = new THREE.Color(0x87ceeb).lerp(new THREE.Color(0xfdba74), dayT * 0.35);
+      if (dayT < 0.18) {
+        // Sunrise golden-pink glow
+        const tRise = dayT / 0.18;
+        skyBgColor.copy(skyRiseColor).lerp(skyDayColor, tRise);
+        sun.color.setHex(0xffedd5);
+        sun.intensity = 1.05 + tRise * 0.55;
+        lampPower = (1 - tRise) * 8;
+      } else if (dayT < 0.74) {
+        // Crisp bright daylight
+        skyBgColor.copy(skyDayColor);
         sun.color.setHex(0xfffbeb);
-        sun.intensity = 1.55;
+        sun.intensity = 1.6;
       } else {
-        const evening = (dayT - 0.72) / 0.28;
-        scene.background = new THREE.Color(0xfdba74).lerp(new THREE.Color(0x1e293b), evening);
-        sun.color.setHex(0xfb923c);
-        sun.intensity = Math.max(0.35, 1.4 - evening * 1.1);
-        lampPower = evening * 16;
+        // Warm orange-indigo sunset
+        const tSet = (dayT - 0.74) / 0.26;
+        skyBgColor.copy(skySetColor).lerp(skyDuskColor, tSet);
+        sun.color.setHex(0xf97316);
+        sun.intensity = Math.max(0.32, 1.45 - tSet * 1.15);
+        lampPower = tSet * 18;
       }
       for (const lp of streetLampLights) {
         lp.intensity = lampPower;
@@ -2152,6 +2607,20 @@ export function SupermarketGameView({
       if (uiTimer >= 0.16) {
         uiTimer = 0;
         setClockText(fmtTime(g.clockMins));
+        setDayProgressPct(Math.round(dayT * 100));
+        const activeShelves = g.shelves.filter((s) => s.expansionLevel <= g.save.storeExpansion);
+        const stockedRatio = activeShelves.length
+          ? activeShelves.filter((s) => s.count > 0).length / activeShelves.length
+          : 1;
+        const unlockedProds = PRODUCTS.filter((p) => g.save.unlockedLicenses.includes(p.licenseTier));
+        const avgPriceRatio = unlockedProds.length
+          ? unlockedProds.reduce((sum, p) => sum + (g.save.prices[p.id] ?? p.marketPrice) / p.marketPrice, 0) / unlockedProds.length
+          : 1;
+        const priceScore = avgPriceRatio <= 1.05 ? 1.4 : avgPriceRatio <= 1.25 ? 0.6 : -0.6;
+        const missPenalty = Math.min(1.5, g.dayMissed * 0.25);
+        const nextRating = Math.round(Math.max(1.0, Math.min(5.0, 2.2 + stockedRatio * 1.6 + priceScore - missPenalty)) * 10) / 10;
+        setStoreRating(nextRating);
+        setIsSprinting(sprintingNow);
         setQueueCount(g.customers.filter((c) => c.state === 'QUEUED').length);
         if (startedRef.current && !tabletRef.current && !checkoutRef.current && !summaryRef.current) {
           if (moveModeRef.current) {
@@ -2185,6 +2654,7 @@ export function SupermarketGameView({
                 ? `احمل صندوق ${p.nameAr} (×${hit.box.qty})`
                 : `Pick up ${p.nameEn} box (×${hit.box.qty})`,
               action: 'box',
+              productId: hit.box.productId,
             });
           } else if (hit.kind === 'shelf' && g.carried) {
             const p = PRODUCT_BY_ID[g.carried.productId];
@@ -2194,6 +2664,7 @@ export function SupermarketGameView({
                 ? `رتّب ${p.nameAr} على الرف (F لتعبئة الكل)`
                 : `Stock ${p.nameEn} (F to stock all)`,
               action: 'shelf',
+              productId: g.carried.productId,
             });
           } else if (hit.kind === 'register') {
             setPrompt({
@@ -2232,6 +2703,9 @@ export function SupermarketGameView({
       document.exitPointerLock?.();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearInputs);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
@@ -2301,16 +2775,30 @@ export function SupermarketGameView({
             </div>
           </div>
 
-          {/* Day & Clock */}
-          <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-slate-950/90 px-3 py-2 text-xs font-bold text-white font-mono tabular-nums">
-            {clockText >= '18:00' ? (
-              <Moon className="h-3.5 w-3.5 text-indigo-300" aria-hidden="true" />
+          {/* Day, Sunrise→Sunset progress & Rating */}
+          <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-slate-950/90 px-3 py-1.5 text-xs font-bold text-white font-mono tabular-nums">
+            {dayProgressPct < 20 ? (
+              <Sunrise className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            ) : dayProgressPct > 72 ? (
+              <Sunset className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />
             ) : (
-              <Sun className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              <Sun className="h-3.5 w-3.5 text-yellow-300" aria-hidden="true" />
             )}
-            <span>
-              {isAr ? `اليوم ${day}` : `Day ${day}`} · {clockText}
-            </span>
+            <div className="flex flex-col gap-0.5">
+              <span>{isAr ? `اليوم ${day}` : `Day ${day}`} · {clockText}</span>
+              <div className="h-1 w-20 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className={`h-full transition-all ${dayProgressPct > 75 ? 'bg-orange-400' : 'bg-amber-300'}`}
+                  style={{ width: `${dayProgressPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Store Rating */}
+          <div className="hidden items-center gap-1 rounded-lg border border-amber-400/35 bg-slate-950/90 px-2.5 py-2 text-xs font-black text-amber-300 font-mono sm:flex">
+            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+            <span>{storeRating.toFixed(1)}</span>
           </div>
         </div>
 
@@ -2381,10 +2869,10 @@ export function SupermarketGameView({
         </div>
       </div>
 
-      {/* Carried Box HUD badge */}
+      {/* Carried Box HUD badge with real product icon */}
       {carriedInfo && started && (
-        <div className="pointer-events-none fixed bottom-20 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-amber-400/60 bg-slate-950/92 px-4 py-2 text-xs font-bold text-amber-200 shadow-lg flex items-center gap-2">
-          <Package className="h-4 w-4 text-amber-400" aria-hidden="true" />
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-amber-400/60 bg-slate-950/92 px-4 py-2 text-xs font-bold text-amber-200 shadow-lg flex items-center gap-2.5">
+          <ProductIcon productId={carriedInfo.productId} className="h-6 w-6 shrink-0" />
           <span>
             {isAr
               ? `تحمل: ${PRODUCT_BY_ID[carriedInfo.productId].nameAr} (×${carriedInfo.qty}) · G للإفلات`
@@ -2393,7 +2881,7 @@ export function SupermarketGameView({
         </div>
       )}
 
-      {/* Center Interact Prompt */}
+      {/* Center Interact Prompt with real product icon */}
       {prompt && started && !tabletOpen && !checkout && !daySummary && (
         <div className="pointer-events-auto fixed left-1/2 top-[58%] z-20 -translate-x-1/2">
           <button
@@ -2404,6 +2892,7 @@ export function SupermarketGameView({
             <span className="rounded bg-amber-400 px-2 py-0.5 font-mono text-[11px] font-black text-slate-950">
               {prompt.key}
             </span>
+            {prompt.productId && <ProductIcon productId={prompt.productId} className="h-5 w-5 shrink-0" />}
             <span>{prompt.text}</span>
           </button>
         </div>
@@ -2421,6 +2910,10 @@ export function SupermarketGameView({
         <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 flex items-center justify-center gap-2 px-4">
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-xl border border-white/15 bg-slate-950/88 px-3.5 py-2 text-[11px] font-semibold text-slate-200">
             <span>WASD {isAr ? 'حركة' : 'Move'}</span>
+            <span className="text-slate-600">·</span>
+            <span className={isSprinting ? 'font-black text-amber-300' : ''}>
+              Shift {isAr ? 'جري' : 'Sprint'}
+            </span>
             <span className="text-slate-600">·</span>
             <span>E {isAr ? 'تفاعل' : 'Interact'}</span>
             <span className="text-slate-600">·</span>
@@ -2551,11 +3044,13 @@ export function SupermarketGameView({
                           : 'border-amber-400/50 bg-slate-800 hover:border-amber-300 hover:bg-slate-750 cursor-pointer'
                       }`}
                     >
-                      <div
-                        className="mb-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-white font-black text-xs"
-                        style={{ backgroundColor: p.iconBg }}
-                      >
-                        {it.scanned ? <Check className="h-4 w-4 text-emerald-400" /> : <Box className="h-4 w-4" />}
+                      <div className="relative mb-1.5 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900/90 border border-white/10">
+                        <ProductIcon productId={it.productId} className={`h-8 w-8 ${it.scanned ? 'opacity-50' : ''}`} />
+                        {it.scanned && (
+                          <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-slate-950 shadow">
+                            <Check className="h-3 w-3 stroke-[3]" />
+                          </span>
+                        )}
                       </div>
                       <span className="text-xs font-bold">{isAr ? p.nameAr : p.nameEn}</span>
                       <span className="font-mono text-xs text-amber-300">{fmt(it.price)}</span>
@@ -2720,11 +3215,13 @@ export function SupermarketGameView({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5">
-                            <div
-                              className="flex h-10 w-10 items-center justify-center rounded-lg text-white font-bold"
-                              style={{ backgroundColor: p.iconBg }}
-                            >
-                              {unlocked ? <Package className="h-5 w-5" /> : <Lock className="h-4 w-4 text-slate-400" />}
+                            <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-900">
+                              <ProductIcon productId={p.id} className={`h-9 w-9 ${unlocked ? '' : 'opacity-40 grayscale'}`} />
+                              {!unlocked && (
+                                <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-800 border border-white/20">
+                                  <Lock className="h-3 w-3 text-slate-300" />
+                                </span>
+                              )}
                             </div>
                             <div>
                               <p className="text-sm font-bold">{isAr ? p.nameAr : p.nameEn}</p>
@@ -2768,11 +3265,15 @@ export function SupermarketGameView({
                     const profit = pr - cost;
                     return (
                       <div key={p.id} className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/75 p-3">
-                        <div>
-                          <p className="text-sm font-bold">{isAr ? p.nameAr : p.nameEn}</p>
-                          <p className="font-mono text-[11px] text-slate-400">
-                            {isAr ? `السوق ${fmt(p.marketPrice)} · الربح ${fmt(profit)}` : `Mkt ${fmt(p.marketPrice)} · Profit ${fmt(profit)}`}
-                          </p>
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-900">
+                            <ProductIcon productId={p.id} className="h-8 w-8" />
+                          </div>
+                          <div>
+                            <p className="text-sm font-bold">{isAr ? p.nameAr : p.nameEn}</p>
+                            <p className="font-mono text-[11px] text-slate-400">
+                              {isAr ? `السوق ${fmt(p.marketPrice)} · الربح ${fmt(profit)}` : `Mkt ${fmt(p.marketPrice)} · Profit ${fmt(profit)}`}
+                            </p>
                           <span
                             className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${
                               mood === 'great'
@@ -2792,6 +3293,7 @@ export function SupermarketGameView({
                                   ? isAr ? 'مرتفع قليلاً' : 'A Bit High'
                                   : isAr ? 'غالي جداً!' : 'Too Expensive!'}
                           </span>
+                          </div>
                         </div>
                         <div className="flex items-center gap-1.5 font-mono">
                           <button

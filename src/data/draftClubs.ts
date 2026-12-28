@@ -80,6 +80,15 @@ export interface MatchEvent {
   oppScoreAt: number;
 }
 
+export interface PvpMatchMeta {
+  p1Name: string;
+  p1Ovr: number;
+  p1Chem: number;
+  p2Name: string;
+  p2Ovr: number;
+  p2Chem: number;
+}
+
 export interface SimulatedMatch {
   opponent: RealClub;
   league: LeagueMeta;
@@ -92,6 +101,7 @@ export interface SimulatedMatch {
   oppXg: string;
   motm: string;
   events: MatchEvent[];
+  pvp?: PvpMatchMeta;
 }
 
 export interface DraftMatchRecord {
@@ -325,3 +335,180 @@ export function simulateDraftMatch(
     events,
   };
 }
+
+export interface PvpTeamInput {
+  name: string;
+  starters: DraftPlayer[];
+  ovr: number;
+  chem: number;
+}
+
+/** Simulates an animated 90-minute match between two players' drafted squads on the same device */
+export function simulatePvpDraftMatch(p1: PvpTeamInput, p2: PvpTeamInput): SimulatedMatch {
+  const eff1 = p1.ovr + (p1.chem - 60) * 0.04;
+  const eff2 = p2.ovr + (p2.chem - 60) * 0.04;
+  const diff = eff1 - eff2;
+
+  const p1Lambda = Math.max(0.45, Math.min(4.6, 1.55 + diff * 0.14));
+  const p2Lambda = Math.max(0.45, Math.min(4.6, 1.55 - diff * 0.14));
+
+  const p1Goals = samplePoisson(p1Lambda);
+  const p2Goals = samplePoisson(p2Lambda);
+
+  const p1Gk = p1.starters.find((p) => p.position === 'GK') ?? p1.starters[0];
+  const p2Gk = p2.starters.find((p) => p.position === 'GK') ?? p2.starters[0];
+
+  const rawEvents: Array<Omit<MatchEvent, 'userScoreAt' | 'oppScoreAt'>> = [];
+  const usedMinutes = new Set<number>();
+
+  const pickMinute = (min: number, max: number) => {
+    for (let tries = 0; tries < 25; tries++) {
+      const m = min + Math.floor(Math.random() * (max - min + 1));
+      if (!usedMinutes.has(m)) {
+        usedMinutes.add(m);
+        return m;
+      }
+    }
+    return Math.min(90, min + Math.floor(Math.random() * (max - min + 1)));
+  };
+
+  const p1GoalCounts = new Map<string, number>();
+  for (let i = 0; i < p1Goals; i++) {
+    const scorer = pickWeightedScorer(p1.starters);
+    p1GoalCounts.set(scorer.name, (p1GoalCounts.get(scorer.name) ?? 0) + 1);
+    rawEvents.push({
+      minute: pickMinute(5, 89),
+      type: 'goal_user',
+      actor: scorer.name,
+      textAr: `هدف رائع لفريق ${p1.name} بتوقيع ${scorer.name}!`,
+      textEn: `GOAL for ${p1.name}! ${scorer.name} scores!`,
+    });
+  }
+
+  const p2GoalCounts = new Map<string, number>();
+  for (let i = 0; i < p2Goals; i++) {
+    const scorer = pickWeightedScorer(p2.starters);
+    p2GoalCounts.set(scorer.name, (p2GoalCounts.get(scorer.name) ?? 0) + 1);
+    rawEvents.push({
+      minute: pickMinute(5, 89),
+      type: 'goal_opp',
+      actor: scorer.name,
+      textAr: `هدف رائع لفريق ${p2.name} بتوقيع ${scorer.name}!`,
+      textEn: `GOAL for ${p2.name}! ${scorer.name} scores!`,
+    });
+  }
+
+  // Big saves from both goalkeepers
+  rawEvents.push({
+    minute: pickMinute(10, 44),
+    type: 'save',
+    actor: p1Gk.name,
+    textAr: `تصدّي خرافي من حارس ${p1.name} (${p1Gk.name})!`,
+    textEn: `Huge diving save by ${p1.name}'s GK ${p1Gk.name}!`,
+  });
+  rawEvents.push({
+    minute: pickMinute(46, 86),
+    type: 'save',
+    actor: p2Gk.name,
+    textAr: `تصدّي رائع من حارس ${p2.name} (${p2Gk.name})!`,
+    textEn: `Incredible save by ${p2.name}'s GK ${p2Gk.name}!`,
+  });
+
+  // Close chances from both sides
+  const p1Att = pickWeightedScorer(p1.starters);
+  rawEvents.push({
+    minute: pickMinute(8, 84),
+    type: 'chance',
+    actor: p1Att.name,
+    textAr: `تسديدة خطيرة من ${p1Att.name} (${p1.name}) تمر بجوار القائم!`,
+    textEn: `${p1Att.name} (${p1.name}) blasts a shot just wide!`,
+  });
+  const p2Att = pickWeightedScorer(p2.starters);
+  rawEvents.push({
+    minute: pickMinute(8, 84),
+    type: 'chance',
+    actor: p2Att.name,
+    textAr: `فرصة محققة لـ ${p2Att.name} (${p2.name}) ترتطم بالعارضة!`,
+    textEn: `${p2Att.name} (${p2.name}) rattles the crossbar!`,
+  });
+
+  // One yellow card from a random side
+  const cardTeam = Math.random() < 0.5 ? p1 : p2;
+  const cardPlayer = cardTeam.starters[Math.floor(Math.random() * cardTeam.starters.length)];
+  rawEvents.push({
+    minute: pickMinute(18, 79),
+    type: 'yellow',
+    actor: cardPlayer.name,
+    textAr: `بطاقة صفراء على ${cardPlayer.name} (${cardTeam.name}).`,
+    textEn: `Yellow card for ${cardPlayer.name} (${cardTeam.name}).`,
+  });
+
+  rawEvents.sort((a, b) => a.minute - b.minute);
+
+  let uScore = 0;
+  let oScore = 0;
+  const events: MatchEvent[] = rawEvents.map((ev) => {
+    if (ev.type === 'goal_user') uScore++;
+    if (ev.type === 'goal_opp') oScore++;
+    return { ...ev, userScoreAt: uScore, oppScoreAt: oScore };
+  });
+
+  // Pick MOTM (prefer top scorer on winning team, otherwise overall top scorer or GK)
+  let motm = p1Goals >= p2Goals ? p1Gk.name : p2Gk.name;
+  let topGoals = 0;
+  const checkMap = (map: Map<string, number>, teamName: string, boost: boolean) => {
+    for (const [name, cnt] of map.entries()) {
+      const score = cnt + (boost ? 0.5 : 0);
+      if (score > topGoals) {
+        topGoals = score;
+        motm = `${name} (${teamName})`;
+      }
+    }
+  };
+  checkMap(p1GoalCounts, p1.name, p1Goals > p2Goals);
+  checkMap(p2GoalCounts, p2.name, p2Goals > p1Goals);
+
+  const userPossession = Math.max(32, Math.min(68, Math.round(50 + diff * 1.35 + (Math.random() * 8 - 4))));
+  const userShots = Math.max(p1Goals + 3, Math.round(p1Lambda * 4.8 + Math.random() * 4));
+  const oppShots = Math.max(p2Goals + 3, Math.round(p2Lambda * 4.8 + Math.random() * 4));
+  const userXg = Math.max(p1Goals * 0.55 + 0.35, p1Lambda * (0.85 + Math.random() * 0.35)).toFixed(2);
+  const oppXg = Math.max(p2Goals * 0.55 + 0.35, p2Lambda * (0.85 + Math.random() * 0.35)).toFixed(2);
+
+  return {
+    opponent: {
+      id: 'pvp_p2',
+      nameEn: p2.name,
+      nameAr: p2.name,
+      shortCode: 'P2',
+      league: 'epl',
+      rating: p2.ovr,
+      primaryColor: '#0284c7',
+      secondaryColor: '#38bdf8',
+      stars: p2.starters.map((s) => s.name),
+    },
+    league: {
+      id: 'epl',
+      nameEn: 'Local 2-Player Derby',
+      nameAr: 'ديربي لاعبين · نفس الجهاز',
+      color: '#0ea5e9',
+    },
+    userGoals: p1Goals,
+    oppGoals: p2Goals,
+    userPossession,
+    userShots,
+    oppShots,
+    userXg,
+    oppXg,
+    motm,
+    events,
+    pvp: {
+      p1Name: p1.name,
+      p1Ovr: p1.ovr,
+      p1Chem: p1.chem,
+      p2Name: p2.name,
+      p2Ovr: p2.ovr,
+      p2Chem: p2.chem,
+    },
+  };
+}
+

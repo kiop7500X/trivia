@@ -33,6 +33,8 @@ export function DraftMatchSimModal({
   onClose,
 }: DraftMatchSimModalProps) {
   const isAr = lang === 'ar';
+  const pvp = match.pvp;
+  const isPvp = Boolean(pvp);
   const [minute, setMinute] = useState(0);
   const [isDone, setIsDone] = useState(false);
   const [flashGoal, setFlashGoal] = useState<{ text: string; isUser: boolean } | null>(null);
@@ -123,7 +125,13 @@ export function DraftMatchSimModal({
     finalOutcome === 'win'
       ? {
           bg: 'from-emerald-600 via-teal-600 to-emerald-700',
-          label: isAr ? 'فوز مستحق!' : 'VICTORY!',
+          label: isPvp
+            ? isAr
+              ? `فوز ${pvp!.p1Name}!`
+              : `${pvp!.p1Name} WINS!`
+            : isAr
+              ? 'فوز مستحق!'
+              : 'VICTORY!',
         }
       : finalOutcome === 'draw'
         ? {
@@ -131,8 +139,16 @@ export function DraftMatchSimModal({
             label: isAr ? 'تعادل مثير!' : 'DRAW!',
           }
         : {
-            bg: 'from-rose-600 via-red-600 to-rose-700',
-            label: isAr ? 'خسارة قاسية' : 'DEFEAT',
+            bg: isPvp
+              ? 'from-sky-600 via-blue-600 to-indigo-700'
+              : 'from-rose-600 via-red-600 to-rose-700',
+            label: isPvp
+              ? isAr
+                ? `فوز ${pvp!.p2Name}!`
+                : `${pvp!.p2Name} WINS!`
+              : isAr
+                ? 'خسارة قاسية'
+                : 'DEFEAT',
           };
 
   return (
@@ -150,11 +166,27 @@ export function DraftMatchSimModal({
             className={`pointer-events-none absolute inset-x-4 top-24 z-30 animate-bounce rounded-2xl px-4 py-3 text-center shadow-2xl ${
               flashGoal.isUser
                 ? 'bg-emerald-500 text-slate-950 ring-4 ring-emerald-300/60'
-                : 'bg-rose-600 text-white ring-4 ring-rose-300/60'
+                : isPvp
+                  ? 'bg-sky-500 text-slate-950 ring-4 ring-sky-300/60'
+                  : 'bg-rose-600 text-white ring-4 ring-rose-300/60'
             }`}
           >
             <p className="font-display text-xl font-black tracking-wide">
-              {flashGoal.isUser ? (isAr ? 'هدف!! ⚽' : 'GOAL!! ⚽') : isAr ? 'هدف للخصم! ⚽' : 'OPPONENT GOAL! ⚽'}
+              {flashGoal.isUser
+                ? isPvp
+                  ? isAr
+                    ? `هدف لـ ${pvp!.p1Name}!! ⚽`
+                    : `${pvp!.p1Name} GOAL!! ⚽`
+                  : isAr
+                    ? 'هدف!! ⚽'
+                    : 'GOAL!! ⚽'
+                : isPvp
+                  ? isAr
+                    ? `هدف لـ ${pvp!.p2Name}!! ⚽`
+                    : `${pvp!.p2Name} GOAL!! ⚽`
+                  : isAr
+                    ? 'هدف للخصم! ⚽'
+                    : 'OPPONENT GOAL! ⚽'}
             </p>
             <p className="text-xs font-bold opacity-95">{flashGoal.text}</p>
           </div>
@@ -171,22 +203,24 @@ export function DraftMatchSimModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <select
-              value={leagueFilter}
-              onChange={(e) => {
-                const next = e.target.value as 'ALL' | LeagueId;
-                onChangeLeagueFilter(next);
-                onNewOpponent(next);
-              }}
-              className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white focus:border-amber-400 focus:outline-none"
-            >
-              <option value="ALL">{isAr ? 'كل الدوريات الـ6' : 'All 6 Leagues'}</option>
-              {DRAFT_LEAGUES.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {isAr ? l.nameAr : l.nameEn}
-                </option>
-              ))}
-            </select>
+            {!isPvp && (
+              <select
+                value={leagueFilter}
+                onChange={(e) => {
+                  const next = e.target.value as 'ALL' | LeagueId;
+                  onChangeLeagueFilter(next);
+                  onNewOpponent(next);
+                }}
+                className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white focus:border-amber-400 focus:outline-none"
+              >
+                <option value="ALL">{isAr ? 'كل الدوريات الـ6' : 'All 6 Leagues'}</option>
+                {DRAFT_LEAGUES.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {isAr ? l.nameAr : l.nameEn}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -207,16 +241,17 @@ export function DraftMatchSimModal({
           }}
         >
           <div className="grid grid-cols-3 items-center gap-3" dir="ltr">
-            {/* User Team */}
+            {/* User / Player 1 Team */}
             <div className="flex flex-col items-center text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-amber-400 bg-gradient-to-br from-emerald-600 to-teal-900 font-mono text-lg font-black text-amber-200 shadow-lg sm:h-16 sm:w-16">
-                {teamOvr}
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-emerald-300 bg-gradient-to-br from-emerald-600 to-teal-900 font-mono text-lg font-black text-emerald-100 shadow-lg sm:h-16 sm:w-16">
+                {isPvp ? pvp!.p1Ovr : teamOvr}
               </div>
               <p className="font-display mt-2 text-xs font-extrabold text-white sm:text-sm">
-                {isAr ? 'فريقك (الدرافت)' : 'Your Draft XI'}
+                {isPvp ? pvp!.p1Name : isAr ? 'فريقك (الدرافت)' : 'Your Draft XI'}
               </p>
               <span className="font-mono text-[10px] font-bold text-emerald-300">
-                OVR {teamOvr}
+                OVR {isPvp ? pvp!.p1Ovr : teamOvr}
+                {isPvp ? ` · ${pvp!.p1Chem}%` : ''}
               </span>
             </div>
 
@@ -236,7 +271,15 @@ export function DraftMatchSimModal({
                   {isDone ? match.userGoals : liveUserScore}
                 </span>
                 <span className="text-2xl text-white/40">-</span>
-                <span className={liveOppScore > liveUserScore ? 'text-rose-400' : 'text-white'}>
+                <span
+                  className={
+                    liveOppScore > liveUserScore
+                      ? isPvp
+                        ? 'text-sky-400'
+                        : 'text-rose-400'
+                      : 'text-white'
+                  }
+                >
                   {isDone ? match.oppGoals : liveOppScore}
                 </span>
               </div>
@@ -252,29 +295,36 @@ export function DraftMatchSimModal({
               )}
             </div>
 
-            {/* Opponent Real Club */}
+            {/* Opponent Real Club / Player 2 Team */}
             <div className="flex flex-col items-center text-center">
-              <div
-                className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 font-mono text-base font-black shadow-lg sm:h-16 sm:w-16"
-                style={{
-                  backgroundColor: match.opponent.primaryColor,
-                  borderColor: match.opponent.secondaryColor,
-                  color:
-                    match.opponent.primaryColor.toLowerCase() === '#ffffff' ||
-                    match.opponent.primaryColor.toLowerCase() === '#ffd400' ||
-                    match.opponent.primaryColor.toLowerCase() === '#fde100' ||
-                    match.opponent.primaryColor.toLowerCase() === '#facc15'
-                      ? '#0f172a'
-                      : '#ffffff',
-                }}
-              >
-                {match.opponent.shortCode}
-              </div>
+              {isPvp ? (
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-sky-300 bg-gradient-to-br from-sky-600 to-indigo-900 font-mono text-lg font-black text-sky-100 shadow-lg sm:h-16 sm:w-16">
+                  {pvp!.p2Ovr}
+                </div>
+              ) : (
+                <div
+                  className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 font-mono text-base font-black shadow-lg sm:h-16 sm:w-16"
+                  style={{
+                    backgroundColor: match.opponent.primaryColor,
+                    borderColor: match.opponent.secondaryColor,
+                    color:
+                      match.opponent.primaryColor.toLowerCase() === '#ffffff' ||
+                      match.opponent.primaryColor.toLowerCase() === '#ffd400' ||
+                      match.opponent.primaryColor.toLowerCase() === '#fde100' ||
+                      match.opponent.primaryColor.toLowerCase() === '#facc15'
+                        ? '#0f172a'
+                        : '#ffffff',
+                  }}
+                >
+                  {match.opponent.shortCode}
+                </div>
+              )}
               <p className="font-display mt-2 text-xs font-extrabold text-white sm:text-sm">
-                {isAr ? match.opponent.nameAr : match.opponent.nameEn}
+                {isPvp ? pvp!.p2Name : isAr ? match.opponent.nameAr : match.opponent.nameEn}
               </p>
-              <span className="font-mono text-[10px] font-bold text-white/70">
-                OVR {match.opponent.rating}
+              <span className={`font-mono text-[10px] font-bold ${isPvp ? 'text-sky-300' : 'text-white/70'}`}>
+                OVR {isPvp ? pvp!.p2Ovr : match.opponent.rating}
+                {isPvp ? ` · ${pvp!.p2Chem}%` : ''}
               </span>
             </div>
           </div>
@@ -298,7 +348,9 @@ export function DraftMatchSimModal({
                       ev.minute <= minute
                         ? ev.type === 'goal_user'
                           ? 'bg-emerald-300'
-                          : 'bg-rose-400'
+                          : isPvp
+                            ? 'bg-sky-300'
+                            : 'bg-rose-400'
                         : 'bg-white/25'
                     }`}
                   />
@@ -345,7 +397,9 @@ export function DraftMatchSimModal({
                     ev.type === 'goal_user'
                       ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
                       : ev.type === 'goal_opp'
-                        ? 'border-rose-400/50 bg-rose-500/15 text-rose-100'
+                        ? isPvp
+                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
+                          : 'border-rose-400/50 bg-rose-500/15 text-rose-100'
                         : ev.type === 'yellow'
                           ? 'border-amber-400/40 bg-amber-500/12 text-amber-100'
                           : 'border-white/10 bg-white/5 text-white/85';
@@ -417,32 +471,49 @@ export function DraftMatchSimModal({
                   <div className="mb-1 flex items-center justify-between font-mono font-bold" dir="ltr">
                     <span className="text-emerald-300">{stat.left}</span>
                     <span className="font-sans text-[11px] text-white/70">{stat.label}</span>
-                    <span className="text-rose-300">{stat.right}</span>
+                    <span className={isPvp ? 'text-sky-300' : 'text-rose-300'}>{stat.right}</span>
                   </div>
                   <div className="flex h-2 overflow-hidden rounded-full bg-white/10" dir="ltr">
                     <div className="h-full bg-emerald-400" style={{ width: `${stat.pct}%` }} />
-                    <div className="h-full bg-rose-400" style={{ width: `${100 - stat.pct}%` }} />
+                    <div
+                      className={`h-full ${isPvp ? 'bg-sky-400' : 'bg-rose-400'}`}
+                      style={{ width: `${100 - stat.pct}%` }}
+                    />
                   </div>
                 </div>
               ))}
             </div>
 
             <div className="flex flex-col gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => onNewOpponent(leagueFilter)}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-neutral-950 hover:bg-amber-400 cursor-pointer"
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isAr ? 'مباراة ضد خصم عشوائي جديد' : 'Play New Random Opponent'}</span>
-              </button>
+              {!isPvp && (
+                <button
+                  type="button"
+                  onClick={() => onNewOpponent(leagueFilter)}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-neutral-950 hover:bg-amber-400 cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isAr ? 'مباراة ضد خصم عشوائي جديد' : 'Play New Random Opponent'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onRematch}
-                className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/8 px-4 py-2 text-xs font-bold text-white hover:bg-white/15 cursor-pointer"
+                className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer ${
+                  isPvp
+                    ? 'min-h-[42px] bg-amber-500 text-neutral-950 hover:bg-amber-400'
+                    : 'min-h-[38px] border border-white/15 bg-white/8 text-white hover:bg-white/15'
+                }`}
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isAr ? 'إعادة نفس المباراة' : 'Rematch'}</span>
+                <span>
+                  {isPvp
+                    ? isAr
+                      ? 'إعادة المباراة بين اللاعبين'
+                      : 'Rematch (P1 vs P2)'
+                    : isAr
+                      ? 'إعادة نفس المباراة'
+                      : 'Rematch'}
+                </span>
               </button>
               <button
                 type="button"
@@ -450,7 +521,15 @@ export function DraftMatchSimModal({
                 className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold text-white/70 hover:text-white cursor-pointer"
               >
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isAr ? 'العودة لتعديل التشكيلة والدكة' : 'Back to Squad & Bench'}</span>
+                <span>
+                  {isPvp
+                    ? isAr
+                      ? 'العودة لتعديل التشكيلتين'
+                      : 'Back to Both Squads'
+                    : isAr
+                      ? 'العودة لتعديل التشكيلة والدكة'
+                      : 'Back to Squad & Bench'}
+                </span>
               </button>
             </div>
           </div>
