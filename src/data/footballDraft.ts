@@ -1,4 +1,9 @@
 export type DraftPosition = 'GK' | 'CB' | 'LB' | 'RB' | 'CM' | 'CAM' | 'LW' | 'RW' | 'ST';
+export type DraftPlayerPosition = DraftPosition | 'ALL';
+
+export function matchesSlotPosition(playerPos: DraftPlayerPosition, slotPos: DraftPosition): boolean {
+  return playerPos === 'ALL' || playerPos === slotPos;
+}
 
 export type DraftVarietyMode = 'standard' | 'wild' | 'legends' | 'balanced';
 
@@ -8,7 +13,7 @@ export interface DraftPlayer {
   id: string;
   name: string;
   rating: number;
-  position: DraftPosition;
+  position: DraftPlayerPosition;
   isCustom?: boolean;
   group?: 'custom' | 'english' | 'real' | 'weird';
 }
@@ -195,6 +200,8 @@ const BASE_DRAFT_PLAYERS: DraftPlayer[] = [
   { id: 'u-st-guy', name: 'st guy', rating: 98, position: 'ST', isCustom: true, group: 'custom' },
   { id: 'u-creeper', name: 'creeper', rating: 98, position: 'LB', isCustom: true, group: 'custom' },
   { id: 'u-blocka3', name: 'blocka3', rating: 98, position: 'CB', isCustom: true, group: 'custom' },
+  { id: 'u-venom', name: 'venom', rating: 97, position: 'CB', isCustom: true, group: 'custom' },
+  { id: 'u-all', name: 'all_', rating: 98, position: 'ALL', isCustom: true, group: 'custom' },
   { id: 'u-adel', name: 'adel jr', rating: 97, position: 'GK', isCustom: true, group: 'custom' },
   { id: 'u-cr7', name: 'CR7', rating: 97, position: 'LW', isCustom: true, group: 'custom' },
   { id: 'u-ssl-in-rl', name: 'ssl in rl', rating: 97, position: 'RW', isCustom: true, group: 'custom' },
@@ -669,8 +676,8 @@ export function pickDraftCandidates(
 ): PlayerWithOdds[] {
   const def = getVarietyModeDef(mode);
   const fullPool = getPoolWithOdds(mode).filter((p) => !excludeIds.has(p.id));
-  const samePos = fullPool.filter((p) => p.position === slotPos);
-  const otherPos = fullPool.filter((p) => p.position !== slotPos);
+  const samePos = fullPool.filter((p) => matchesSlotPosition(p.position, slotPos));
+  const otherPos = fullPool.filter((p) => !matchesSlotPosition(p.position, slotPos));
 
   const chosen: PlayerWithOdds[] = [];
   const usedIds = new Set<string>();

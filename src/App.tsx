@@ -3,6 +3,7 @@ import { CardWarView } from './components/CardWarView';
 import { ChessGameView } from './components/ChessGameView';
 import { CityBuilderView } from './components/CityBuilderView';
 import { FighterGameView } from './components/FighterGameView';
+import { FootballCareerView } from './components/FootballCareerView';
 import { FootballDraftView } from './components/FootballDraftView';
 import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
@@ -267,6 +268,12 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [soundEnabled]);
 
+  const handleOpenFootballCareer = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('FOOTBALL_CAREER');
+    window.scrollTo({ top: 0 });
+  }, [soundEnabled]);
+
   const handleOpenParkour = useCallback(() => {
     if (soundEnabled) playClickSound();
     setView('PARKOUR');
@@ -467,6 +474,17 @@ export default function App() {
     );
   }
 
+  if (view === 'FOOTBALL_CAREER') {
+    return (
+      <FootballCareerView
+        lang={lang}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onBackHome={navigateHome}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0C0F14] dark:text-[#F1F5F9]">
       <TopBar
@@ -497,6 +515,7 @@ export default function App() {
             onOpenMiniGame={handleOpenMiniGames}
             onOpenKrillion={handleOpenKrillion}
             onOpenFootballDraft={handleOpenFootballDraft}
+            onOpenFootballCareer={handleOpenFootballCareer}
             onOpenShooter={handleOpenShooter}
             onOpenParkour={handleOpenParkour}
             onOpenHorror={handleOpenHorror}

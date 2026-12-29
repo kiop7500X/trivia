@@ -37,6 +37,7 @@ interface HomeViewProps {
   onOpenMiniGame: (id?: MiniGameId) => void;
   onOpenKrillion: (gameId?: string) => void;
   onOpenFootballDraft: () => void;
+  onOpenFootballCareer: () => void;
   onOpenShooter: () => void;
   onOpenParkour: () => void;
   onOpenHorror: () => void;
@@ -85,6 +86,7 @@ export function HomeView({
   onOpenMiniGame,
   onOpenKrillion,
   onOpenFootballDraft,
+  onOpenFootballCareer,
   onOpenShooter,
   onOpenParkour,
   onOpenHorror,
@@ -211,6 +213,15 @@ export function HomeView({
                 <polygon points="6.2,19.7 7.6,17.8 9.4,19.4 8.2,21.2" fill="#0f172a" />
               </svg>
               <span>{lang === 'ar' ? 'فوتبول درافت' : 'Football Draft'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenFootballCareer}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-lime-600 px-5 py-2.5 text-sm font-bold text-slate-950 ring-1 ring-lime-300/60 shadow-sm transition-colors duration-150 hover:bg-lime-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-300 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trophy className="h-4 w-4" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'مسيرة كرة قدم 3D' : 'Football Career 3D'}</span>
             </button>
 
             <button

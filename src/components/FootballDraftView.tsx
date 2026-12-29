@@ -35,6 +35,7 @@ import {
   isDefPos,
   isMidPos,
   loadDraftBestOvr,
+  matchesSlotPosition,
   pickDraftCandidates,
   saveDraftBestOvr,
   TIER_STYLES,
@@ -84,7 +85,7 @@ function computeSquadStats(slots: FormationSlot[], targetLineup: Record<string, 
   const teamOvr = filledCount > 0 ? Math.round(sumOvr / filledCount) : 0;
   const exactOvr = filledCount > 0 ? (sumOvr / filledCount).toFixed(1) : '0.0';
 
-  const exactMatches = filledEntries.filter((e) => e.player.position === e.slot.label).length;
+  const exactMatches = filledEntries.filter((e) => matchesSlotPosition(e.player.position, e.slot.label)).length;
   const chemPercent = filledCount > 0 ? Math.round((exactMatches / filledCount) * 100) : 0;
 
   const avgOf = (pred: (p: DraftPosition) => boolean) => {
@@ -448,7 +449,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
 
       const avgOvr = Math.round(starters.reduce((sum, p) => sum + p.rating, 0) / starters.length);
       const exactMatches = p1Formation.slots.filter(
-        (s) => filledLineup[s.id]?.position === s.label
+        (s) => filledLineup[s.id] && matchesSlotPosition(filledLineup[s.id]!.position, s.label)
       ).length;
       const chem = Math.round((exactMatches / Math.max(1, starters.length)) * 100);
 
@@ -483,7 +484,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
       const ovr = starters.length
         ? Math.round(starters.reduce((sum, p) => sum + p.rating, 0) / starters.length)
         : 0;
-      const exact = slots.filter((s) => next[s.id]?.position === s.label).length;
+      const exact = slots.filter((s) => next[s.id] && matchesSlotPosition(next[s.id]!.position, s.label)).length;
       const chem = starters.length ? Math.round((exact / starters.length) * 100) : 0;
       return { next, changed, starters, ovr, chem };
     };
@@ -522,7 +523,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
   const filteredOddsList = useMemo(() => {
     const q = oddsSearch.trim().toLowerCase();
     const list = poolWithOdds.filter((p) => {
-      if (oddsPos !== 'ALL' && p.position !== oddsPos) return false;
+      if (oddsPos !== 'ALL' && !matchesSlotPosition(p.position, oddsPos)) return false;
       if (oddsGroup !== 'ALL' && (p.group ?? 'english') !== oddsGroup) return false;
       if (q && !p.name.toLowerCase().includes(q) && !p.position.toLowerCase().includes(q)) {
         return false;
@@ -863,7 +864,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
               const player = rawPlayer ? oddsById[rawPlayer.id] ?? rawPlayer : null;
               const tier = player ? getCardTier(player.rating) : null;
               const style = tier ? TIER_STYLES[tier] : null;
-              const isMatch = player ? player.position === slot.label : false;
+              const isMatch = player ? matchesSlotPosition(player.position, slot.label) : false;
               const isSwapTarget = swapBenchIdx !== null;
 
               return (
@@ -1341,7 +1342,7 @@ export function FootballDraftView({ lang, onBackHome }: FootballDraftViewProps) 
                 const tier = getCardTier(player.rating);
                 const style = TIER_STYLES[tier];
                 const isExact =
-                  pickerTarget.kind === 'starter' && player.position === pickerTarget.slot.label;
+                  pickerTarget.kind === 'starter' && matchesSlotPosition(player.position, pickerTarget.slot.label);
 
                 return (
                   <button
