@@ -4,8 +4,12 @@ import {
   ArrowRight,
   Building2,
   Coins,
+  DoorOpen,
   Eraser,
+  Eye,
   Hammer,
+  Home,
+  Layers,
   Lock,
   Minus,
   Moon,
@@ -52,6 +56,14 @@ import {
   type TileData,
   tileKey,
 } from './city/cityData';
+import {
+  buildHouseInterior,
+  INTERIOR_DOOR,
+  INTERIOR_FLOOR2_OFFSET,
+  INTERIOR_HALF_D,
+  INTERIOR_HALF_W,
+  INTERIOR_ORIGIN_Y,
+} from './city/houseInterior';
 import type { Language } from '../types';
 
 interface CityBuilderViewProps {
@@ -253,6 +265,11 @@ export function CityBuilderView({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [selectedCitizenId, setSelectedCitizenId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState<string>('');
+  const [fpCitizenId, setFpCitizenId] = useState<string | null>(null);
+  const [inHouse, setInHouse] = useState<boolean>(false);
+  const [houseFloor, setHouseFloor] = useState<1 | 2>(1);
+  const [nearHouse, setNearHouse] = useState<boolean>(false);
+  const [nearCitizenName, setNearCitizenName] = useState<string | null>(null);
   const [orbitDragMode, setOrbitDragMode] = useState<boolean>(false);
   const [confirmAction, setConfirmAction] = useState<'starter' | 'clear' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -272,6 +289,9 @@ export function CityBuilderView({
   const buildRotRef = useRef(buildRot);
   const selectedKeyRef = useRef(selectedKey);
   const selectedCitizenIdRef = useRef(selectedCitizenId);
+  const fpCitizenIdRef = useRef(fpCitizenId);
+  const inHouseRef = useRef(inHouse);
+  const houseFloorRef = useRef(houseFloor);
   const orbitDragModeRef = useRef(orbitDragMode);
   const soundEnabledRef = useRef(soundEnabled);
 
@@ -286,6 +306,9 @@ export function CityBuilderView({
   buildRotRef.current = buildRot;
   selectedKeyRef.current = selectedKey;
   selectedCitizenIdRef.current = selectedCitizenId;
+  fpCitizenIdRef.current = fpCitizenId;
+  inHouseRef.current = inHouse;
+  houseFloorRef.current = houseFloor;
   orbitDragModeRef.current = orbitDragMode;
   soundEnabledRef.current = soundEnabled;
 
@@ -299,6 +322,13 @@ export function CityBuilderView({
     renameCitizen: (id: string, name: string) => void;
     setCitizenCaged: (id: string, caged: boolean, cageWorld?: [number, number]) => void;
     triggerPrank: (id: string, prankId: PrankId, burstText: string, colorHex: string, duration: number) => void;
+    slapCitizenToSun: (id: string, burstText: string) => void;
+    enterFirstPerson: (id: string) => void;
+    exitFirstPerson: () => void;
+    enterNearestHouse: () => void;
+    exitHouse: () => void;
+    toggleHouseFloor: () => void;
+    slapNearestInFp: () => void;
     applyDayTime: (dt: CityDayTime) => void;
     setSelectedRing: (key: string | null) => void;
     adjustZoom: (delta: number) => void;
@@ -504,6 +534,57 @@ export function CityBuilderView({
     },
     [isAr]
   );
+
+  const handleSlapToSun = useCallback(
+    (explicitId?: string) => {
+      const id = explicitId ?? selectedCitizenIdRef.current;
+      if (!id) return;
+      const target = citizensMetaRef.current.find((m) => m.id === id);
+      if (!target) return;
+      // Launch into the Sun & permanently remove from roster so they never return!
+      sceneBridgeRef.current?.slapCitizenToSun(id, isAr ? 'طاااخ! للشمس!' : 'SLAP! TO THE SUN!');
+      const next = citizensMetaRef.current.filter((m) => m.id !== id);
+      citizensMetaRef.current = next;
+      setCitizensMeta(next);
+      setCitizenCount(next.length);
+      if (selectedCitizenIdRef.current === id) setSelectedCitizenId(null);
+      if (fpCitizenIdRef.current === id) {
+        setFpCitizenId(null);
+        setInHouse(false);
+        setHouseFloor(1);
+      }
+      if (soundEnabledRef.current) citySound.slap();
+      showToast(
+        isAr
+          ? `👋 طاااخ! طار ${target.name || 'الشخص'} للشمس وما عاد يرجع!`
+          : `👋 SLAP! ${target.name || 'Citizen'} flew into the Sun forever!`
+      );
+    },
+    [isAr, showToast]
+  );
+  const handleSlapToSunRef = useRef(handleSlapToSun);
+  handleSlapToSunRef.current = handleSlapToSun;
+
+  const handleEnterFirstPerson = useCallback(() => {
+    const id = selectedCitizenIdRef.current;
+    if (!id) return;
+    setSelectedCitizenId(null);
+    setSelectedKey(null);
+    setFpCitizenId(id);
+    setInHouse(false);
+    setHouseFloor(1);
+    sceneBridgeRef.current?.enterFirstPerson(id);
+    if (soundEnabledRef.current) citySound.edit();
+  }, []);
+
+  const handleExitFirstPerson = useCallback(() => {
+    setFpCitizenId(null);
+    setInHouse(false);
+    setHouseFloor(1);
+    setNearHouse(false);
+    setNearCitizenName(null);
+    sceneBridgeRef.current?.exitFirstPerson();
+  }, []);
 
   // Actions invoked from both Three.js raycast click & UI buttons
   const handleTileAction = useCallback(
@@ -732,6 +813,25 @@ export function CityBuilderView({
     sun.shadow.camera.bottom = -sc;
     sun.shadow.bias = -0.0005;
     scene.add(sun);
+
+    // Glowing visible Sun sphere in the sky (target for Slap-to-Sun!)
+    const sunWorldPos = new THREE.Vector3(44, 46, -48);
+    const sunSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(5.6, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffe45e })
+    );
+    sunSphere.position.copy(sunWorldPos);
+    scene.add(sunSphere);
+    const sunHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(8.2, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.28 })
+    );
+    sunHalo.position.copy(sunWorldPos);
+    scene.add(sunHalo);
+
+    // Enterable furnished 2-floor House Interior (tucked cleanly above the sky)
+    const interior = buildHouseInterior();
+    scene.add(interior.group);
 
     // Sea plane
     const waterMat = new THREE.MeshStandardMaterial({
@@ -1025,6 +1125,167 @@ export function CityBuilderView({
       }
     };
 
+    const slapCitizenToSun = (id: string, burstText: string) => {
+      const c = citizens.find((item) => item.id === id);
+      if (!c || c.slappedToSun) return;
+      c.slappedToSun = true;
+      c.slapTime = 0;
+      c.slapStartX = c.x;
+      c.slapStartZ = c.z;
+      c.slapTargetX = sunWorldPos.x;
+      c.slapTargetY = sunWorldPos.y;
+      c.slapTargetZ = sunWorldPos.z;
+      c.prank = null;
+      setCitizenBurstLabel(c, burstText, '#fb923c');
+      c.burstSprite.visible = true;
+      // Remove from raycast targets immediately so they cannot be clicked again
+      const hitIdx = citizenHitTargets.indexOf(c.hitCylinder);
+      if (hitIdx >= 0) citizenHitTargets.splice(hitIdx, 1);
+    };
+
+    // First-Person Citizen & 2-Floor House Interior State
+    const fpState = {
+      active: false,
+      citizenId: null as string | null,
+      x: 0,
+      z: 0,
+      yaw: 0,
+      pitch: 0,
+      inHouse: false,
+      floor: 1 as 1 | 2,
+      savedCityX: 0,
+      savedCityZ: 0,
+      nearHouseKey: null as string | null,
+      nearCitizenId: null as string | null,
+    };
+
+    const findNearestHouse = (px: number, pz: number): { key: string; tile: TileData; wx: number; wz: number } | null => {
+      let best: { key: string; tile: TileData; wx: number; wz: number; d: number } | null = null;
+      for (const [k, t] of Object.entries(tilesRef.current)) {
+        const def = BUILDING_BY_TYPE[t.type];
+        if (!def?.isHouse) continue;
+        const [gx, gz] = k.split(',').map(Number);
+        const [wx, wz] = gridToWorld(gx, gz);
+        const d = Math.hypot(wx - px, wz - pz);
+        if (d < 4.1 && (!best || d < best.d)) {
+          best = { key: k, tile: t, wx, wz, d };
+        }
+      }
+      return best ? { key: best.key, tile: best.tile, wx: best.wx, wz: best.wz } : null;
+    };
+
+    const enterFirstPerson = (id: string) => {
+      const c = citizens.find((item) => item.id === id);
+      if (!c) return;
+      fpState.active = true;
+      fpState.citizenId = id;
+      fpState.x = c.x;
+      fpState.z = c.z;
+      fpState.yaw = c.group.rotation.y + Math.PI;
+      fpState.pitch = 0;
+      fpState.inHouse = false;
+      fpState.floor = 1;
+      c.group.visible = false;
+      hoverPad.visible = false;
+      hoverBox.visible = false;
+      selectRing.visible = false;
+      interior.group.visible = false;
+    };
+
+    const exitFirstPerson = () => {
+      if (fpState.citizenId) {
+        const c = citizens.find((item) => item.id === fpState.citizenId);
+        if (c && !c.slappedToSun) {
+          c.x = fpState.inHouse ? fpState.savedCityX : fpState.x;
+          c.z = fpState.inHouse ? fpState.savedCityZ : fpState.z;
+          c.group.position.set(c.x, 0.08, c.z);
+          c.group.visible = true;
+        }
+      }
+      fpState.active = false;
+      fpState.citizenId = null;
+      fpState.inHouse = false;
+      fpState.floor = 1;
+      fpState.nearHouseKey = null;
+      fpState.nearCitizenId = null;
+      interior.group.visible = false;
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.near = 55;
+        scene.fog.far = 165;
+      }
+    };
+
+    const enterNearestHouse = () => {
+      if (!fpState.active || fpState.inHouse) return;
+      const h = findNearestHouse(fpState.x, fpState.z);
+      if (!h) return;
+      const colorDef = HOUSE_COLORS.find((hc) => hc.id === h.tile.colorId) ?? HOUSE_COLORS[0];
+      interior.setAccentColor(colorDef.swatchHex);
+      interior.group.visible = true;
+      fpState.savedCityX = fpState.x;
+      fpState.savedCityZ = fpState.z;
+      fpState.inHouse = true;
+      fpState.floor = 1;
+      fpState.x = INTERIOR_DOOR.x;
+      fpState.z = INTERIOR_DOOR.z - 0.6;
+      fpState.yaw = 0;
+      fpState.pitch = -0.05;
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.near = 800;
+        scene.fog.far = 1200;
+      }
+      setInHouse(true);
+      setHouseFloor(1);
+      if (soundEnabledRef.current) citySound.edit();
+    };
+
+    const exitHouse = () => {
+      if (!fpState.active || !fpState.inHouse) return;
+      fpState.inHouse = false;
+      fpState.floor = 1;
+      fpState.x = fpState.savedCityX;
+      fpState.z = fpState.savedCityZ;
+      interior.group.visible = false;
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.near = 55;
+        scene.fog.far = 165;
+      }
+      setInHouse(false);
+      setHouseFloor(1);
+      if (soundEnabledRef.current) citySound.edit();
+    };
+
+    const toggleHouseFloor = () => {
+      if (!fpState.active || !fpState.inHouse) return;
+      const nextFloor: 1 | 2 = fpState.floor === 1 ? 2 : 1;
+      fpState.floor = nextFloor;
+      if (nextFloor === 2) {
+        fpState.x = 1.6;
+        fpState.z = -1.8;
+      } else {
+        fpState.x = 1.6;
+        fpState.z = 1.6;
+      }
+      setHouseFloor(nextFloor);
+      if (soundEnabledRef.current) citySound.place();
+    };
+
+    const slapNearestInFp = () => {
+      if (!fpState.active || fpState.inHouse) return;
+      let best: BuiltCitizen | null = null;
+      let bestDist = 4.8;
+      for (const c of citizens) {
+        if (c.id === fpState.citizenId || c.slappedToSun) continue;
+        const d = Math.hypot(c.x - fpState.x, c.z - fpState.z);
+        if (d < bestDist) {
+          bestDist = d;
+          best = c;
+        }
+      }
+      if (!best) return;
+      handleSlapToSunRef.current(best.id);
+    };
+
     // Mini animated cars that cruise along built road tiles
     const carsGroup = new THREE.Group();
     scene.add(carsGroup);
@@ -1099,6 +1360,13 @@ export function CityBuilderView({
       renameCitizen,
       setCitizenCaged,
       triggerPrank,
+      slapCitizenToSun,
+      enterFirstPerson,
+      exitFirstPerson,
+      enterNearestHouse,
+      exitHouse,
+      toggleHouseFloor,
+      slapNearestInFp,
       applyDayTime,
       setSelectedRing,
       adjustZoom,
@@ -1172,16 +1440,27 @@ export function CityBuilderView({
 
       if (pointerDown) {
         dragDist += Math.hypot(dx, dy);
+        if (fpState.active) {
+          fpState.yaw -= dx * 0.0055;
+          fpState.pitch = THREE.MathUtils.clamp(fpState.pitch - dy * 0.0045, -0.75, 0.75);
+          return;
+        }
         if (isOrbiting) {
           camState.goalYaw -= dx * 0.0075;
           camState.goalPitch = THREE.MathUtils.clamp(camState.goalPitch + dy * 0.006, 0.28, 1.32);
           return;
         }
       }
+      if (fpState.active) return;
       updateHoverFromEvent(e);
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (fpState.active) {
+        pointerDown = false;
+        isOrbiting = false;
+        return;
+      }
       if (pointerDown && !isOrbiting && dragDist < 7 && e.button === 0) {
         updateHoverFromEvent(e);
         // Priority: in Select mode, check if the player clicked a walking or caged citizen!
@@ -1225,6 +1504,24 @@ export function CityBuilderView({
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       keys.add(e.code);
+      if (fpState.active) {
+        if (e.code === 'Escape') {
+          exitFirstPerson();
+          setFpCitizenId(null);
+          setInHouse(false);
+          setHouseFloor(1);
+          setNearHouse(false);
+          setNearCitizenName(null);
+        } else if (e.code === 'KeyE') {
+          if (fpState.inHouse) exitHouse();
+          else enterNearestHouse();
+        } else if (e.code === 'KeyF') {
+          if (fpState.inHouse) toggleHouseFloor();
+          else slapNearestInFp();
+        } else if (e.code === 'KeyK') {
+          slapNearestInFp();
+        }
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
     const onBlur = () => keys.clear();
@@ -1256,45 +1553,126 @@ export function CityBuilderView({
       lastTime = now;
       elapsed += dt;
 
-      // Camera keyboard pan & orbit
-      if (keys.has('KeyQ')) camState.goalYaw -= dt * 1.45;
-      if (keys.has('KeyE')) camState.goalYaw += dt * 1.45;
-      const panSpeed = dt * (camState.dist * 0.55);
-      const fwdX = -Math.sin(camState.yaw);
-      const fwdZ = -Math.cos(camState.yaw);
-      const rightX = Math.cos(camState.yaw);
-      const rightZ = -Math.sin(camState.yaw);
-      if (keys.has('KeyW') || keys.has('ArrowUp')) {
-        camState.targetX += fwdX * panSpeed;
-        camState.targetZ += fwdZ * panSpeed;
-      }
-      if (keys.has('KeyS') || keys.has('ArrowDown')) {
-        camState.targetX -= fwdX * panSpeed;
-        camState.targetZ -= fwdZ * panSpeed;
-      }
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) {
-        camState.targetX -= rightX * panSpeed;
-        camState.targetZ -= rightZ * panSpeed;
-      }
-      if (keys.has('KeyD') || keys.has('ArrowRight')) {
-        camState.targetX += rightX * panSpeed;
-        camState.targetZ += rightZ * panSpeed;
-      }
-      camState.targetX = THREE.MathUtils.clamp(camState.targetX, -HALF_SPAN, HALF_SPAN);
-      camState.targetZ = THREE.MathUtils.clamp(camState.targetZ, -HALF_SPAN, HALF_SPAN);
+      if (fpState.active) {
+        // First-Person Citizen Eye-Level Camera & Controls!
+        if (keys.has('KeyQ')) fpState.yaw += dt * 1.9;
+        if (keys.has('ArrowLeft')) fpState.yaw += dt * 1.7;
+        if (keys.has('ArrowRight')) fpState.yaw -= dt * 1.7;
+        const moveSpd = (fpState.inHouse ? 4.4 : 6.2) * dt;
+        const fX = -Math.sin(fpState.yaw);
+        const fZ = -Math.cos(fpState.yaw);
+        const rX = Math.cos(fpState.yaw);
+        const rZ = -Math.sin(fpState.yaw);
+        if (keys.has('KeyW') || keys.has('ArrowUp')) {
+          fpState.x += fX * moveSpd;
+          fpState.z += fZ * moveSpd;
+        }
+        if (keys.has('KeyS') || keys.has('ArrowDown')) {
+          fpState.x -= fX * moveSpd;
+          fpState.z -= fZ * moveSpd;
+        }
+        if (keys.has('KeyA')) {
+          fpState.x -= rX * moveSpd;
+          fpState.z -= rZ * moveSpd;
+        }
+        if (keys.has('KeyD')) {
+          fpState.x += rX * moveSpd;
+          fpState.z += rZ * moveSpd;
+        }
 
-      const lerpK = 1 - Math.exp(-8 * dt);
-      camState.yaw = THREE.MathUtils.lerp(camState.yaw, camState.goalYaw, lerpK);
-      camState.pitch = THREE.MathUtils.lerp(camState.pitch, camState.goalPitch, lerpK);
-      camState.dist = THREE.MathUtils.lerp(camState.dist, camState.goalDist, lerpK);
+        if (fpState.inHouse) {
+          fpState.x = THREE.MathUtils.clamp(fpState.x, -INTERIOR_HALF_W, INTERIOR_HALF_W);
+          fpState.z = THREE.MathUtils.clamp(fpState.z, -INTERIOR_HALF_D, INTERIOR_HALF_D);
+          const eyeY = INTERIOR_ORIGIN_Y + (fpState.floor === 2 ? INTERIOR_FLOOR2_OFFSET : 0) + 1.65;
+          camera.position.set(fpState.x, eyeY, fpState.z);
+          camera.lookAt(
+            fpState.x - Math.sin(fpState.yaw) * 4,
+            eyeY + Math.sin(fpState.pitch) * 4,
+            fpState.z - Math.cos(fpState.yaw) * 4
+          );
+          if (fpState.nearHouseKey !== null) {
+            fpState.nearHouseKey = null;
+            setNearHouse(false);
+          }
+          if (fpState.nearCitizenId !== null) {
+            fpState.nearCitizenId = null;
+            setNearCitizenName(null);
+          }
+        } else {
+          fpState.x = THREE.MathUtils.clamp(fpState.x, -HALF_SPAN + 0.8, HALF_SPAN - 0.8);
+          fpState.z = THREE.MathUtils.clamp(fpState.z, -HALF_SPAN + 0.8, HALF_SPAN - 0.8);
+          const eyeY = 1.48;
+          camera.position.set(fpState.x, eyeY, fpState.z);
+          camera.lookAt(
+            fpState.x - Math.sin(fpState.yaw) * 4,
+            eyeY + Math.sin(fpState.pitch) * 4,
+            fpState.z - Math.cos(fpState.yaw) * 4
+          );
+          // Check nearby house for Enter button
+          const nh = findNearestHouse(fpState.x, fpState.z);
+          const nhKey = nh ? nh.key : null;
+          if (nhKey !== fpState.nearHouseKey) {
+            fpState.nearHouseKey = nhKey;
+            setNearHouse(Boolean(nhKey));
+          }
+          // Check nearby citizen for Slap button
+          let nearC: BuiltCitizen | null = null;
+          let nd = 4.6;
+          for (const c of citizens) {
+            if (c.id === fpState.citizenId || c.slappedToSun) continue;
+            const d = Math.hypot(c.x - fpState.x, c.z - fpState.z);
+            if (d < nd) {
+              nd = d;
+              nearC = c;
+            }
+          }
+          const nearCid = nearC ? nearC.id : null;
+          if (nearCid !== fpState.nearCitizenId) {
+            fpState.nearCitizenId = nearCid;
+            setNearCitizenName(nearC ? nearC.name || (isAr ? 'مواطن' : 'Citizen') : null);
+          }
+        }
+      } else {
+        // Camera keyboard pan & orbit
+        if (keys.has('KeyQ')) camState.goalYaw -= dt * 1.45;
+        if (keys.has('KeyE')) camState.goalYaw += dt * 1.45;
+        const panSpeed = dt * (camState.dist * 0.55);
+        const fwdX = -Math.sin(camState.yaw);
+        const fwdZ = -Math.cos(camState.yaw);
+        const rightX = Math.cos(camState.yaw);
+        const rightZ = -Math.sin(camState.yaw);
+        if (keys.has('KeyW') || keys.has('ArrowUp')) {
+          camState.targetX += fwdX * panSpeed;
+          camState.targetZ += fwdZ * panSpeed;
+        }
+        if (keys.has('KeyS') || keys.has('ArrowDown')) {
+          camState.targetX -= fwdX * panSpeed;
+          camState.targetZ -= fwdZ * panSpeed;
+        }
+        if (keys.has('KeyA') || keys.has('ArrowLeft')) {
+          camState.targetX -= rightX * panSpeed;
+          camState.targetZ -= rightZ * panSpeed;
+        }
+        if (keys.has('KeyD') || keys.has('ArrowRight')) {
+          camState.targetX += rightX * panSpeed;
+          camState.targetZ += rightZ * panSpeed;
+        }
+        camState.targetX = THREE.MathUtils.clamp(camState.targetX, -HALF_SPAN, HALF_SPAN);
+        camState.targetZ = THREE.MathUtils.clamp(camState.targetZ, -HALF_SPAN, HALF_SPAN);
 
-      const horiz = Math.cos(camState.pitch) * camState.dist;
-      camera.position.set(
-        camState.targetX + Math.sin(camState.yaw) * horiz,
-        Math.sin(camState.pitch) * camState.dist,
-        camState.targetZ + Math.cos(camState.yaw) * horiz
-      );
-      camera.lookAt(camState.targetX, 0.4, camState.targetZ);
+        const lerpK = 1 - Math.exp(-8 * dt);
+        camState.yaw = THREE.MathUtils.lerp(camState.yaw, camState.goalYaw, lerpK);
+        camState.pitch = THREE.MathUtils.lerp(camState.pitch, camState.goalPitch, lerpK);
+        camState.dist = THREE.MathUtils.lerp(camState.dist, camState.goalDist, lerpK);
+
+        const horiz = Math.cos(camState.pitch) * camState.dist;
+        camera.position.set(
+          camState.targetX + Math.sin(camState.yaw) * horiz,
+          Math.sin(camState.pitch) * camState.dist,
+          camState.targetZ + Math.cos(camState.yaw) * horiz
+        );
+        camera.lookAt(camState.targetX, 0.4, camState.targetZ);
+      }
 
       // Building pop-in animations
       for (const [k, t] of popTimers) {
@@ -1334,9 +1712,39 @@ export function CityBuilderView({
         if (clouds[i].position.x > 72) clouds[i].position.x = -72;
       }
 
-      // Walking / caged citizens + 10 bloodless cartoon prank animations
-      for (let i = 0; i < citizens.length; i++) {
+      // Walking / caged citizens + Slap-to-Sun + 10 bloodless cartoon prank animations
+      for (let i = citizens.length - 1; i >= 0; i--) {
         const c = citizens[i];
+        // Slapped to the Sun — spins & shrinks all the way into the Sun and permanently vanishes!
+        if (c.slappedToSun) {
+          c.slapTime = (c.slapTime ?? 0) + dt;
+          const t = Math.min(1, c.slapTime / 1.9);
+          const ease = t * t * (1.6 - 0.6 * t);
+          const sx = c.slapStartX ?? c.x;
+          const sz = c.slapStartZ ?? c.z;
+          const tx = c.slapTargetX ?? sunWorldPos.x;
+          const ty = c.slapTargetY ?? sunWorldPos.y;
+          const tz = c.slapTargetZ ?? sunWorldPos.z;
+          const arcY = Math.sin(t * Math.PI) * 14;
+          c.group.position.set(
+            THREE.MathUtils.lerp(sx, tx, ease),
+            THREE.MathUtils.lerp(0.08, ty, ease) + arcY,
+            THREE.MathUtils.lerp(sz, tz, ease)
+          );
+          c.bodyRoot.rotation.x += dt * 15;
+          c.bodyRoot.rotation.y += dt * 20;
+          c.bodyRoot.rotation.z += dt * 12;
+          const sc = Math.max(0.03, 1 - t * 0.92);
+          c.bodyRoot.scale.setScalar(sc);
+          c.burstSprite.position.y = 1.9;
+          if (t >= 1) {
+            citizensGroup.remove(c.group);
+            disposeObjectTree(c.group);
+            citizens.splice(i, 1);
+          }
+          continue;
+        }
+        if (fpState.active && c.id === fpState.citizenId) continue;
         const cagePos = c.inCage ? findCageWorldPos() : null;
 
         // Active cartoon prank animation!
@@ -1503,6 +1911,7 @@ export function CityBuilderView({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onResize);
+      interior.dispose();
       disposeObjectTree(scene);
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -1870,11 +2279,30 @@ export function CityBuilderView({
             </div>
           </div>
 
+          {/* First-Person Control + Slap to Sun */}
+          <div className="mt-3 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={handleEnterFirstPerson}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2.5 text-[11px] font-black text-slate-950 transition hover:bg-sky-400"
+            >
+              <Eye className="h-4 w-4" />
+              <span>{isAr ? 'التحكم به' : 'Control Him'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSlapToSun()}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 py-2.5 text-[11px] font-black text-white transition hover:brightness-110"
+            >
+              <span>👋 {isAr ? 'كف للشمس!' : 'Slap to Sun!'}</span>
+            </button>
+          </div>
+
           {/* Cage / Release toggle */}
           <button
             type="button"
             onClick={handleToggleCitizenCage}
-            className={`mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+            className={`mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
               selectedCitizen.inCage
                 ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
                 : 'bg-rose-600 text-white hover:bg-rose-500'
@@ -1935,8 +2363,92 @@ export function CityBuilderView({
         </div>
       )}
 
+      {/* First-Person Citizen Control Overlay & 2-Floor House Actions */}
+      {fpCitizenId && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex flex-col items-center gap-2 px-4">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-sky-400/50 bg-slate-950/92 px-4 py-2.5 text-xs font-bold text-white shadow-2xl">
+            <span className="inline-flex items-center gap-1.5 text-sky-300">
+              <Eye className="h-4 w-4" />
+              <span>
+                {inHouse
+                  ? isAr
+                    ? `داخل البيت — الدور ${houseFloor === 1 ? 'الأول' : 'الثاني'}`
+                    : `Inside House — Floor ${houseFloor}`
+                  : isAr
+                    ? 'منظور الشخص الأول'
+                    : 'First-Person View'}
+              </span>
+            </span>
+
+            {!inHouse && nearHouse && (
+              <button
+                type="button"
+                onClick={() => sceneBridgeRef.current?.enterNearestHouse()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-slate-950 hover:bg-amber-300"
+              >
+                <Home className="h-4 w-4" />
+                <span>{isAr ? 'دخول البيت (E)' : 'Enter House (E)'}</span>
+              </button>
+            )}
+
+            {inHouse && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => sceneBridgeRef.current?.toggleHouseFloor()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-1.5 text-white hover:bg-indigo-400"
+                >
+                  <Layers className="h-4 w-4" />
+                  <span>
+                    {houseFloor === 1
+                      ? isAr
+                        ? 'اطلع الدور الثاني (F)'
+                        : 'Go Upstairs (F)'
+                      : isAr
+                        ? 'انزل الدور الأول (F)'
+                        : 'Go Downstairs (F)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sceneBridgeRef.current?.exitHouse()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-slate-950 hover:bg-emerald-400"
+                >
+                  <DoorOpen className="h-4 w-4" />
+                  <span>{isAr ? 'خروج من البيت (E)' : 'Exit House (E)'}</span>
+                </button>
+              </>
+            )}
+
+            {!inHouse && nearCitizenName && (
+              <button
+                type="button"
+                onClick={() => sceneBridgeRef.current?.slapNearestInFp()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 px-3 py-1.5 text-white hover:brightness-110"
+              >
+                <span>
+                  👋 {isAr ? `كف لـ ${nearCitizenName} (F)` : `Slap ${nearCitizenName} (F)`}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleExitFirstPerson}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-slate-200 hover:bg-white/20"
+            >
+              <X className="h-4 w-4" />
+              <span>{isAr ? 'خروج (Esc)' : 'Exit (Esc)'}</span>
+            </button>
+          </div>
+          <p className="rounded-lg bg-slate-950/75 px-3 py-1 text-[11px] font-semibold text-slate-300">
+            {isAr ? 'WASD للحركة · اسحب الفأرة أو Q/أسهم للالتفات' : 'WASD Move · Drag mouse or Q/Arrows to look'}
+          </p>
+        </div>
+      )}
+
       {/* Bottom Dock: Tools + Palette + Quick Citizens & Zoom */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 p-2.5 sm:p-3.5">
+      <div className={`pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 p-2.5 sm:p-3.5 ${fpCitizenId ? 'hidden' : ''}`}>
         {/* Paint swatch strip when building a house */}
         {tool === 'build' && activeBuildDef.isHouse && (
           <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/15 bg-slate-950/88 px-3 py-1.5 shadow-lg">

@@ -20,6 +20,7 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  Wind,
   X,
   Zap,
 } from 'lucide-react';
@@ -80,7 +81,9 @@ function getWeaponLevel(id: WeaponId, levels: Partial<Record<WeaponId, number>>)
 
 function getWeaponDmg(id: WeaponId, levels: Partial<Record<WeaponId, number>>): number {
   const lvl = getWeaponLevel(id, levels);
-  return Math.round(WEAPONS[id].damage * (1 + (lvl - 1) * 0.95));
+  // Balanced scaling: +18% per duplicate level, capped at +90% bonus so weapons stay fair
+  const bonus = Math.min(0.9, (lvl - 1) * 0.18);
+  return Math.round(WEAPONS[id].damage * (1 + bonus));
 }
 
 function getStageUnlockedWeapons(stageReached: number): WeaponId[] {
@@ -215,6 +218,7 @@ interface Projectile {
   damage?: number;
   isWave?: boolean;
   isArrow?: boolean;
+  effect?: 'fire' | 'slow';
 }
 
 interface Particle {
@@ -234,6 +238,24 @@ interface FloatingText {
   vy: number;
   text: string;
   color: string;
+  life: number;
+}
+
+interface BossCore {
+  id: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  hitFlash: number;
+  phase: number;
+}
+
+interface DashGhost {
+  x: number;
+  y: number;
+  facing: 1 | -1;
   life: number;
 }
 
@@ -257,6 +279,9 @@ interface BossState {
   nextPattern: number;
   weaponDropTimer: number;
   anim: number;
+  shieldActive: boolean;
+  vulnerableTimer: number;
+  phaseMask: number; // bit 1 = 66% triggered, bit 2 = 33% triggered
 }
 
 const LOGICAL_H = 720;
@@ -267,6 +292,10 @@ const MOVE_SPEED = 325;
 const JUMP_VEL = -635;
 const DOUBLE_JUMP_VEL = -575;
 const BOUNCE_VEL = -880;
+const LETHAL_HIT_DAMAGE = 50;
+const DASH_COOLDOWN = 3.0;
+const DASH_DURATION = 0.22;
+const DASH_SPEED = 860;
 const DEFAULT_BOSS_CONFIG = BOSS_CONFIGS[50];
 const BOSS_WEAPON_POOL: WeaponId[] = ['axe', 'spear', 'bow', 'blaster', 'hammer'];
 
@@ -303,13 +332,18 @@ export function ParkourGameView({
   const [hudBossMaxHp, setHudBossMaxHp] = useState(DEFAULT_BOSS_CONFIG.hp);
   const [hudBossName, setHudBossName] = useState(DEFAULT_BOSS_CONFIG.name);
   const [hudBossVisible, setHudBossVisible] = useState(false);
+  const [hudBossShield, setHudBossShield] = useState(false);
+  const [hudBossCoresBroken, setHudBossCoresBroken] = useState(0);
   const [hudAttackReady, setHudAttackReady] = useState(true);
+  const [hudDashCd, setHudDashCd] = useState(0);
   const [hudOwnedWeapons, setHudOwnedWeapons] = useState<WeaponId[]>(() => loadProgress().ownedWeapons ?? ['blade']);
   const [hudWeaponLevels, setHudWeaponLevels] = useState<Partial<Record<WeaponId, number>>>(
     () => loadProgress().weaponLevels ?? { blade: 1 }
   );
   const [hudEquipped, setHudEquipped] = useState<WeaponId>('blade');
   const [hudCheckpointActive, setHudCheckpointActive] = useState(false);
+  const [hudCheckpointDeaths, setHudCheckpointDeaths] = useState(0);
+  const [hudSlowed, setHudSlowed] = useState(false);
   const [hudGuardianAlive, setHudGuardianAlive] = useState(false);
   const [hudGuardianName, setHudGuardianName] = useState('');
 
@@ -330,6 +364,7 @@ export function ParkourGameView({
     jumpPressed: false,
     jumpQueued: 0,
     attackQueued: 0,
+    dashQueued: 0,
   });
 
   const simRef = useRef<{
@@ -341,6 +376,8 @@ export function ParkourGameView({
     projectiles: Projectile[];
     particles: Particle[];
     texts: FloatingText[];
+    dashGhosts: DashGhost[];
+    bossCores: BossCore[];
     player: {
       x: number;
       y: number;
@@ -359,9 +396,13 @@ export function ParkourGameView({
       attackCd: number;
       attackWeapon: WeaponId;
       dashTimer: number;
+      dashCd: number;
+      isDashing: boolean;
       checkpointX: number;
       checkpointY: number;
       hasCheckpoint: boolean;
+      checkpointDeaths: number;
+      slowTimer: number;
       ownedWeapons: WeaponId[];
       weaponLevels: Partial<Record<WeaponId, number>>;
       equippedWeapon: WeaponId;
@@ -405,11 +446,17 @@ export function ParkourGameView({
             ? 58
             : m.kind === 'iron_brute'
               ? 62
-              : m.kind === 'guard'
-                ? 38
-                : m.kind === 'drone'
-                  ? 36
-                  : 32;
+              : m.kind === 'fire_mage' || m.kind === 'slow_mage'
+                ? m.isMiniBoss
+                  ? 52
+                  : 38
+                : m.kind === 'slime' && m.isMiniBoss
+                  ? 52
+                  : m.kind === 'guard'
+                    ? 38
+                    : m.kind === 'drone'
+                      ? 36
+                      : 32;
       const h =
         m.kind === 'armored_slime'
           ? 54
@@ -417,13 +464,19 @@ export function ParkourGameView({
             ? 62
             : m.kind === 'iron_brute'
               ? 66
-              : m.kind === 'guard'
-                ? 46
-                : m.kind === 'drone'
-                  ? 28
-                  : m.kind === 'archer'
-                    ? 40
-                    : 28;
+              : m.kind === 'fire_mage' || m.kind === 'slow_mage'
+                ? m.isMiniBoss
+                  ? 62
+                  : 46
+                : m.kind === 'slime' && m.isMiniBoss
+                  ? 44
+                  : m.kind === 'guard'
+                    ? 46
+                    : m.kind === 'drone'
+                      ? 28
+                      : m.kind === 'archer'
+                        ? 40
+                        : 28;
       return {
         id: m.id,
         kind: m.kind,
@@ -457,6 +510,14 @@ export function ParkourGameView({
     }));
 
     const cfg = stage.bossConfig ?? DEFAULT_BOSS_CONFIG;
+    const coreMaxHp = 38 + cfg.tier * 12;
+    const bossCores: BossCore[] = stage.isBossStage
+      ? [
+          { id: 1, x: 270, y: 378, hp: coreMaxHp, maxHp: coreMaxHp, alive: true, hitFlash: 0, phase: 0 },
+          { id: 2, x: 780, y: 296, hp: coreMaxHp, maxHp: coreMaxHp, alive: true, hitFlash: 0, phase: 2.1 },
+          { id: 3, x: 1290, y: 378, hp: coreMaxHp, maxHp: coreMaxHp, alive: true, hitFlash: 0, phase: 4.2 },
+        ]
+      : [];
     const boss: BossState = {
       active: stage.isBossStage,
       config: cfg,
@@ -477,6 +538,9 @@ export function ParkourGameView({
       nextPattern: 0,
       weaponDropTimer: 10,
       anim: 0,
+      shieldActive: stage.isBossStage,
+      vulnerableTimer: 0,
+      phaseMask: 0,
     };
 
     const saved = loadProgress();
@@ -518,6 +582,8 @@ export function ParkourGameView({
       projectiles: [],
       particles: [],
       texts: [],
+      dashGhosts: [],
+      bossCores,
       player: {
         x: stage.spawnX,
         y: stage.spawnY,
@@ -536,9 +602,13 @@ export function ParkourGameView({
         attackCd: 0,
         attackWeapon: prevEquipped,
         dashTimer: 0,
+        dashCd: 0,
+        isDashing: false,
         checkpointX: stage.spawnX,
         checkpointY: stage.spawnY,
         hasCheckpoint: false,
+        checkpointDeaths: 0,
+        slowTimer: 0,
         ownedWeapons: prevOwned,
         weaponLevels: prevLevels,
         equippedWeapon: prevEquipped,
@@ -570,14 +640,19 @@ export function ParkourGameView({
     setHudScore(prevScore);
     setHudKills(prevKills);
     setHudBossVisible(stage.isBossStage);
+    setHudBossShield(stage.isBossStage);
+    setHudBossCoresBroken(0);
     setHudBossHp(cfg.hp);
     setHudBossMaxHp(cfg.hp);
     setHudBossName(cfg.name);
     setHudAttackReady(true);
+    setHudDashCd(0);
     setHudOwnedWeapons(prevOwned);
     setHudWeaponLevels({ ...prevLevels });
     setHudEquipped(prevEquipped);
     setHudCheckpointActive(false);
+    setHudCheckpointDeaths(0);
+    setHudSlowed(false);
     setHudGuardianAlive(Boolean(miniBoss));
     setHudGuardianName(
       miniBoss ? (langRef.current === 'ar' ? miniBoss.labelAr ?? '' : miniBoss.labelEn ?? '') : ''
@@ -637,6 +712,13 @@ export function ParkourGameView({
       } else if (
         e.code === 'ShiftLeft' ||
         e.code === 'ShiftRight' ||
+        e.code === 'KeyC' ||
+        e.code === 'KeyE' ||
+        e.code === 'KeyL'
+      ) {
+        e.preventDefault();
+        if (!e.repeat) inputRef.current.dashQueued = 0.16;
+      } else if (
         e.code === 'KeyJ' ||
         e.code === 'KeyX' ||
         e.code === 'KeyK' ||
@@ -690,6 +772,7 @@ export function ParkourGameView({
     let lastHudHp = -1;
     let lastHudBossHp = -1;
     let lastHudAttack = true;
+    let lastHudDashCeil = 0;
 
     const spawnBurst = (x: number, y: number, color: string, count = 12, speed = 170) => {
       const sim = simRef.current;
@@ -734,27 +817,111 @@ export function ParkourGameView({
       setScreen('DEAD');
     };
 
-    const damagePlayer = (amount: number, knockFromX: number) => {
+    const handlePlayerDeath = () => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const p = sim.player;
+      p.slowTimer = 0;
+      setHudSlowed(false);
+
+      if (p.hasCheckpoint) {
+        p.checkpointDeaths += 1;
+        if (p.checkpointDeaths < 3) {
+          // Respawn at active checkpoint (up to 2 retries; 3rd death sends you to stage start)
+          p.hp = p.maxHp;
+          p.x = p.checkpointX;
+          p.y = p.checkpointY;
+          p.vx = 0;
+          p.vy = -120;
+          p.invuln = 1.6;
+          sim.shake = 0.25;
+          setHudHp(p.maxHp);
+          setHudCheckpointDeaths(p.checkpointDeaths);
+          if (soundRef.current) playWrongSound();
+          spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#34d399', 20, 180);
+          sim.texts.push({
+            x: p.x + p.w / 2,
+            y: p.y - 18,
+            vy: -55,
+            text:
+              langRef.current === 'ar'
+                ? `نقطة الحفظ (${p.checkpointDeaths}/3)`
+                : `CHECKPOINT (${p.checkpointDeaths}/3)`,
+            color: p.checkpointDeaths === 2 ? '#fbbf24' : '#34d399',
+            life: 1.45,
+          });
+          return;
+        }
+
+        // 3rd death at checkpoint — RESET back to the START of this stage!
+        p.hasCheckpoint = false;
+        p.checkpointDeaths = 0;
+        p.checkpointX = sim.stage.spawnX;
+        p.checkpointY = sim.stage.spawnY;
+        sim.checkpointsReached = sim.stage.checkpoints.map(() => false);
+        p.hp = p.maxHp;
+        p.x = sim.stage.spawnX;
+        p.y = sim.stage.spawnY;
+        p.vx = 0;
+        p.vy = 0;
+        p.invuln = 1.6;
+        sim.camX = 0;
+        sim.shake = 0.35;
+        setHudHp(p.maxHp);
+        setHudCheckpointActive(false);
+        setHudCheckpointDeaths(0);
+        // Reset weapon levels to 1 on full death penalty
+        const resetLevels: Partial<Record<WeaponId, number>> = { blade: 1 };
+        for (const wId of p.ownedWeapons) resetLevels[wId] = 1;
+        p.weaponLevels = resetLevels;
+        setHudWeaponLevels({ ...resetLevels });
+        persistUpdate((prev) => ({
+          ...prev,
+          lastStage: sim.stage.stageNumber,
+          highestUnlocked: Math.max(prev.highestUnlocked, sim.stage.stageNumber),
+          weaponLevels: resetLevels,
+        }));
+        if (soundRef.current) playWrongSound();
+        spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#f43f5e', 26, 210);
+        sim.texts.push({
+          x: p.x + p.w / 2,
+          y: p.y - 22,
+          vy: -52,
+          text:
+            langRef.current === 'ar'
+              ? '3 وفيات! عدت لبداية المرحلة'
+              : '3 DEATHS! BACK TO STAGE START',
+          color: '#fb7185',
+          life: 1.9,
+        });
+        return;
+      }
+
+      triggerHardcoreLoss();
+    };
+
+    const damagePlayer = (_amount: number, knockFromX: number) => {
       const sim = simRef.current;
       if (!sim || sim.player.invuln > 0) return;
       const p = sim.player;
-      p.hp = Math.max(0, p.hp - amount);
-      p.invuln = 0.95;
-      p.vx = p.x + p.w / 2 >= knockFromX ? 280 : -280;
-      p.vy = -340;
-      sim.shake = 0.25;
+      const dmg = LETHAL_HIT_DAMAGE; // Every hit in Parkour deals 50 HP (2 hits = death!)
+      p.hp = Math.max(0, p.hp - dmg);
+      p.invuln = 1.05;
+      p.vx = p.x + p.w / 2 >= knockFromX ? 300 : -300;
+      p.vy = -345;
+      sim.shake = 0.32;
       if (soundRef.current) playWrongSound();
-      spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#f43f5e', 10, 140);
+      spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#f43f5e', 16, 175);
       sim.texts.push({
         x: p.x + p.w / 2,
-        y: p.y - 10,
-        vy: -55,
-        text: `-${amount}`,
+        y: p.y - 12,
+        vy: -60,
+        text: `-${dmg}`,
         color: '#fb7185',
-        life: 0.8,
+        life: 0.95,
       });
       if (p.hp <= 0) {
-        triggerHardcoreLoss();
+        handlePlayerDeath();
       }
     };
 
@@ -763,7 +930,19 @@ export function ParkourGameView({
       if (!sim || !m.alive) return;
       m.alive = false;
       sim.kills += 1;
-      const pts = m.isMiniBoss ? 120 : m.kind === 'guard' ? 40 : m.kind === 'drone' ? 35 : m.kind === 'archer' ? 30 : 20;
+      const pts = m.isMiniBoss
+        ? 140
+        : m.kind === 'slow_mage'
+          ? 50
+          : m.kind === 'fire_mage'
+            ? 45
+            : m.kind === 'guard'
+              ? 40
+              : m.kind === 'drone'
+                ? 35
+                : m.kind === 'archer'
+                  ? 30
+                  : 20;
       sim.score += pts;
       setHudKills(sim.kills);
       setHudScore(sim.score);
@@ -780,13 +959,17 @@ export function ParkourGameView({
             ? '#f59e0b'
             : m.kind === 'iron_brute'
               ? '#ef4444'
-              : m.kind === 'slime'
-                ? '#4ade80'
-                : m.kind === 'archer'
-                  ? '#c084fc'
-                  : m.kind === 'guard'
-                    ? '#f97316'
-                    : '#38bdf8';
+              : m.kind === 'fire_mage'
+                ? '#fb923c'
+                : m.kind === 'slow_mage'
+                  ? '#38bdf8'
+                  : m.kind === 'slime'
+                    ? '#4ade80'
+                    : m.kind === 'archer'
+                      ? '#c084fc'
+                      : m.kind === 'guard'
+                        ? '#f97316'
+                        : '#38bdf8';
       spawnBurst(m.x + m.w / 2, m.y + m.h / 2, col, m.isMiniBoss ? 34 : 18, m.isMiniBoss ? 290 : 210);
       sim.texts.push({
         x: m.x + m.w / 2,
@@ -836,32 +1019,151 @@ export function ParkourGameView({
       }
     };
 
+    const respawnBossCores = (b: BossState) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const coreMaxHp = 38 + b.config.tier * 12;
+      sim.bossCores = [
+        { id: Date.now() + 1, x: 270, y: 378, hp: coreMaxHp, maxHp: coreMaxHp, alive: true, hitFlash: 0, phase: 0 },
+        { id: Date.now() + 2, x: 780, y: 296, hp: coreMaxHp, maxHp: coreMaxHp, alive: true, hitFlash: 0, phase: 2.1 },
+        { id: Date.now() + 3, x: 1290, y: 378, hp: coreMaxHp, maxHp: coreMaxHp, alive: true, hitFlash: 0, phase: 4.2 },
+      ];
+      b.shieldActive = true;
+      b.vulnerableTimer = 0;
+      setHudBossShield(true);
+      setHudBossCoresBroken(0);
+      sim.shake = Math.max(sim.shake, 0.35);
+      spawnBurst(b.x + b.w / 2, b.y + b.h / 2, '#38bdf8', 32, 290);
+      sim.texts.push({
+        x: b.x + b.w / 2,
+        y: b.y - 34,
+        vy: -42,
+        text: langRef.current === 'ar' ? 'تفعّل الدرع! اكسر الكريستالات!' : 'SHIELD UP! BREAK CRYSTALS!',
+        color: '#7dd3fc',
+        life: 1.85,
+      });
+    };
+
+    const damageCore = (core: BossCore, amount: number, color: string) => {
+      const sim = simRef.current;
+      if (!sim || !core.alive) return;
+      core.hp -= amount;
+      core.hitFlash = 0.16;
+      spawnBurst(core.x, core.y, '#7dd3fc', 10, 165);
+      if (core.hp <= 0) {
+        core.alive = false;
+        const broken = sim.bossCores.filter((c) => !c.alive).length;
+        setHudBossCoresBroken(broken);
+        spawnBurst(core.x, core.y, '#38bdf8', 28, 250);
+        if (soundRef.current) playCorrectSound();
+        sim.texts.push({
+          x: core.x,
+          y: core.y - 26,
+          vy: -60,
+          text:
+            langRef.current === 'ar'
+              ? `كريستالة مدمرة! (${broken}/3)`
+              : `CRYSTAL SHATTERED! (${broken}/3)`,
+          color: '#fde047',
+          life: 1.35,
+        });
+
+        if (broken >= 3 && sim.boss.active) {
+          const b = sim.boss;
+          b.shieldActive = false;
+          b.vulnerableTimer = 7.5;
+          b.state = 'stunned';
+          b.stateTimer = 3.8;
+          b.vx = 0;
+          sim.player.hp = Math.min(sim.player.maxHp, sim.player.hp + 50);
+          setHudHp(Math.round(sim.player.hp));
+          setHudBossShield(false);
+          sim.shake = 0.45;
+          if (soundRef.current) playFinishSound(true);
+          spawnBurst(b.x + b.w / 2, b.y + b.h / 2, '#facc15', 38, 320);
+          sim.texts.push({
+            x: b.x + b.w / 2,
+            y: b.y - 42,
+            vy: -48,
+            text:
+              langRef.current === 'ar'
+                ? 'انكسر الدرع! اضرب الآن! (+50 دم)'
+                : 'SHIELD BROKEN! STRIKE! (+50 HP)',
+            color: '#facc15',
+            life: 2.1,
+          });
+        }
+      } else {
+        if (soundRef.current) playClickSound();
+        sim.texts.push({
+          x: core.x,
+          y: core.y - 20,
+          vy: -50,
+          text: `-${amount}`,
+          color,
+          life: 0.65,
+        });
+      }
+    };
+
     const damageBoss = (amount: number) => {
       const sim = simRef.current;
       if (!sim || !sim.boss.active || sim.boss.hp <= 0) return;
       const b = sim.boss;
-      b.hp = Math.max(0, b.hp - amount);
+
+      if (b.shieldActive) {
+        // Shielded — player MUST destroy the 3 Mission Crystals first!
+        b.hitFlash = 0.1;
+        spawnBurst(b.x + b.w / 2, b.y + b.h / 2, '#38bdf8', 8, 130);
+        if (soundRef.current) playClickSound();
+        if (sim.texts.filter((t) => t.color === '#7dd3fc').length === 0) {
+          sim.texts.push({
+            x: b.x + b.w / 2,
+            y: b.y - 26,
+            vy: -45,
+            text: langRef.current === 'ar' ? 'اكسر الكريستالات الـ3!' : 'BREAK 3 CRYSTALS!',
+            color: '#7dd3fc',
+            life: 1.0,
+          });
+        }
+        return;
+      }
+
+      const mult = b.vulnerableTimer > 0 ? 2.2 : 1.0;
+      const finalDmg = Math.round(amount * mult);
+      b.hp = Math.max(0, b.hp - finalDmg);
       b.hitFlash = 0.18;
-      sim.shake = Math.max(sim.shake, 0.18);
+      sim.shake = Math.max(sim.shake, 0.2);
       sim.hitstop = 0.04;
-      sim.score += 15;
+      sim.score += 20;
       setHudScore(sim.score);
       if (soundRef.current) playCorrectSound();
-      spawnBurst(b.x + b.w / 2, b.y + b.h / 2, '#facc15', 14, 220);
+      spawnBurst(b.x + b.w / 2, b.y + b.h / 2, mult > 1 ? '#fde047' : '#f97316', 14, 220);
       sim.texts.push({
         x: b.x + b.w / 2,
         y: b.y - 18,
         vy: -70,
-        text: `-${amount}`,
-        color: '#fde047',
-        life: 0.85,
+        text: mult > 1 ? `CRIT -${finalDmg}!` : `-${finalDmg}`,
+        color: mult > 1 ? '#fde047' : '#fb923c',
+        life: 0.9,
       });
+
+      // Re-shield & trigger new crystal mission waves at 66% and 33% HP!
+      if (b.hp > 0 && b.hp <= b.maxHp * 0.66 && (b.phaseMask & 1) === 0) {
+        b.phaseMask |= 1;
+        respawnBossCores(b);
+      } else if (b.hp > 0 && b.hp <= b.maxHp * 0.33 && (b.phaseMask & 2) === 0) {
+        b.phaseMask |= 2;
+        respawnBossCores(b);
+      }
 
       if (b.hp <= 0) {
         b.active = false;
+        b.shieldActive = false;
+        sim.bossCores = [];
         const clearedNum = sim.stage.stageNumber;
         const isFinal = clearedNum === TOTAL_PARKOUR_STAGES;
-        sim.score += isFinal ? 500 : 250;
+        sim.score += isFinal ? 1000 : 450;
         sim.kills += 1;
         setHudScore(sim.score);
         setHudKills(sim.kills);
@@ -959,9 +1261,44 @@ export function ParkourGameView({
         if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
         if (p.attackTimer > 0) p.attackTimer = Math.max(0, p.attackTimer - dt);
         if (p.attackCd > 0) p.attackCd = Math.max(0, p.attackCd - dt);
-        if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
+        if (p.dashCd > 0) p.dashCd = Math.max(0, p.dashCd - dt);
+        if (p.dashTimer > 0) {
+          p.dashTimer = Math.max(0, p.dashTimer - dt);
+          if (p.isDashing) {
+            sim.dashGhosts.push({ x: p.x, y: p.y, facing: p.facing, life: 0.22 });
+            if (p.dashTimer === 0) p.isDashing = false;
+          }
+        }
+        if (p.slowTimer > 0) {
+          p.slowTimer = Math.max(0, p.slowTimer - dt);
+          if (p.slowTimer === 0) setHudSlowed(false);
+        }
         if (inp.jumpQueued > 0) inp.jumpQueued = Math.max(0, inp.jumpQueued - dt);
         if (inp.attackQueued > 0) inp.attackQueued = Math.max(0, inp.attackQueued - dt);
+        if (inp.dashQueued > 0) inp.dashQueued = Math.max(0, inp.dashQueued - dt);
+
+        // Dash Action! (3-second cooldown, works in ALL stages, brief i-frames to dodge 2-hit attacks!)
+        if (inp.dashQueued > 0 && p.dashCd <= 0) {
+          inp.dashQueued = 0;
+          const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+          const dashDir: 1 | -1 = moveDir !== 0 ? (moveDir as 1 | -1) : p.facing;
+          p.facing = dashDir;
+          p.dashTimer = DASH_DURATION;
+          p.isDashing = true;
+          p.dashCd = DASH_COOLDOWN;
+          p.invuln = Math.max(p.invuln, DASH_DURATION + 0.08);
+          p.vx = dashDir * DASH_SPEED;
+          p.vy = Math.min(p.vy, 0);
+          sim.shake = Math.max(sim.shake, 0.08);
+          if (soundRef.current) playClickSound();
+          spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#38bdf8', 14, 190);
+        }
+
+        // Decay dash ghost trail
+        for (let gi = sim.dashGhosts.length - 1; gi >= 0; gi--) {
+          sim.dashGhosts[gi].life -= dt;
+          if (sim.dashGhosts[gi].life <= 0) sim.dashGhosts.splice(gi, 1);
+        }
 
         // Weapon Attack!
         if (inp.attackQueued > 0 && p.attackCd <= 0) {
@@ -990,9 +1327,11 @@ export function ParkourGameView({
             });
             spawnBurst(p.x + p.w / 2 + p.facing * 20, p.y + p.h * 0.45, wpn.glow, 6, 90);
           } else {
-            // Melee slash / cleave / thrust / slam with forward dash
-            p.dashTimer = 0.13;
-            p.vx = p.facing * wpn.dashSpeed;
+            // Melee slash / cleave / thrust / slam with forward lunge
+            if (!p.isDashing) {
+              p.dashTimer = 0.13;
+              p.vx = p.facing * wpn.dashSpeed;
+            }
             const sw = wpn.range;
             const sh = wpn.id === 'hammer' ? p.h + 30 : wpn.id === 'axe' ? p.h + 24 : p.h + 16;
             const sx = p.facing === 1 ? p.x + p.w - 8 : p.x - sw + 8;
@@ -1002,6 +1341,15 @@ export function ParkourGameView({
               if (!m.alive) continue;
               if (sx < m.x + m.w && sx + sw > m.x && sy < m.y + m.h && sy + sh > m.y) {
                 damageMonster(m, wpnDamage, p.facing, wpn.glow);
+              }
+            }
+
+            // Hit Boss Mission Crystals with melee weapons!
+            for (const core of sim.bossCores) {
+              if (!core.alive) continue;
+              const cy = core.y + Math.sin(sim.time * 3.8 + core.phase) * 8;
+              if (sx < core.x + 26 && sx + sw > core.x - 26 && sy < cy + 32 && sy + sh > cy - 32) {
+                damageCore(core, wpnDamage, wpn.glow);
               }
             }
 
@@ -1022,9 +1370,10 @@ export function ParkourGameView({
           const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
           if (moveDir !== 0) {
             p.facing = moveDir as 1 | -1;
-            const targetVx = moveDir * MOVE_SPEED;
+            const speedMult = p.slowTimer > 0 ? 0.5 : 1;
+            const targetVx = moveDir * MOVE_SPEED * speedMult;
             p.vx += (targetVx - p.vx) * Math.min(1, dt * (p.onGround ? 18 : 11));
-            p.anim += dt * 11;
+            p.anim += dt * 11 * speedMult;
           } else {
             p.vx *= Math.pow(0.001, dt * (p.onGround ? 1.8 : 0.45));
             if (Math.abs(p.vx) < 4) p.vx = 0;
@@ -1054,7 +1403,7 @@ export function ParkourGameView({
           }
         }
 
-        p.vy = Math.min(980, p.vy + GRAVITY * dt);
+        p.vy = p.isDashing ? 0 : Math.min(980, p.vy + GRAVITY * dt);
 
         p.x += p.vx * dt;
         if (p.x < 24) {
@@ -1099,30 +1448,9 @@ export function ParkourGameView({
           }
         }
 
-        // Void Fall: If Checkpoint is active AND player survives -25 HP, respawn at Checkpoint!
-        // Otherwise lose & reset strictly back to Stage 1!
+        // Void Fall: Uses the same 3-death checkpoint rule!
         if (p.y > sim.stage.killY) {
-          if (p.hasCheckpoint && p.hp > 25) {
-            p.hp -= 25;
-            p.x = p.checkpointX;
-            p.y = p.checkpointY;
-            p.vx = 0;
-            p.vy = -120;
-            p.invuln = 1.4;
-            sim.shake = 0.25;
-            if (soundRef.current) playWrongSound();
-            spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#34d399', 18, 170);
-            sim.texts.push({
-              x: p.x + p.w / 2,
-              y: p.y - 16,
-              vy: -55,
-              text: langRef.current === 'ar' ? '-25 (نقطة حفظ)' : '-25 (CHECKPOINT)',
-              color: '#34d399',
-              life: 1.25,
-            });
-          } else {
-            triggerHardcoreLoss();
-          }
+          handlePlayerDeath();
         }
 
         // 3. Checkpoints
@@ -1131,16 +1459,18 @@ export function ParkourGameView({
           if (Math.abs(p.x + p.w / 2 - cp.x) < 46 && Math.abs(p.y + p.h - cp.y) < 66) {
             sim.checkpointsReached[idx] = true;
             p.hasCheckpoint = true;
+            p.checkpointDeaths = 0;
             p.checkpointX = cp.x - p.w / 2;
             p.checkpointY = cp.y - p.h - 4;
             p.hp = Math.min(p.maxHp, p.hp + 20);
             setHudCheckpointActive(true);
+            setHudCheckpointDeaths(0);
             spawnBurst(cp.x, cp.y - 34, '#34d399', 22, 190);
             sim.texts.push({
               x: cp.x,
               y: cp.y - 68,
               vy: -48,
-              text: langRef.current === 'ar' ? 'نقطة حفظ! +20 صحة' : 'CHECKPOINT! +20 HP',
+              text: langRef.current === 'ar' ? 'نقطة حفظ! (3 محاولات)' : 'CHECKPOINT! (3 TRIES)',
               color: '#34d399',
               life: 1.35,
             });
@@ -1240,20 +1570,87 @@ export function ParkourGameView({
             if (m.x > m.maxX - m.w) { m.x = m.maxX - m.w; m.vx = -Math.abs(m.vx); }
           }
 
+          const dPlayer = Math.hypot(p.x - m.x, p.y - m.y);
           if (m.kind === 'archer') {
             m.shootTimer -= dt;
-            const dPlayer = Math.hypot(p.x - m.x, p.y - m.y);
-            if (m.shootTimer <= 0 && dPlayer < 520) {
-              m.shootTimer = 2.4;
+            if (m.shootTimer <= 0 && dPlayer < 560) {
+              m.shootTimer = 2.3;
               const dir = p.x >= m.x ? 1 : -1;
               sim.projectiles.push({
                 x: m.x + m.w / 2,
                 y: m.y + 14,
-                vx: dir * 320,
+                vx: dir * 330,
                 vy: -20,
                 r: 7,
                 color: '#e879f9',
-                life: 2.2,
+                life: 2.3,
+              });
+            }
+          } else if (m.kind === 'fire_mage') {
+            // Fire Mage shoots blazing fireballs at the player!
+            m.shootTimer -= dt;
+            if (m.shootTimer <= 0 && dPlayer < 640) {
+              m.shootTimer = m.isMiniBoss ? 1.55 : 1.95;
+              const dx = p.x + p.w / 2 - (m.x + m.w / 2);
+              const dy = p.y + p.h / 2 - (m.y + 20);
+              const dist = Math.max(1, Math.hypot(dx, dy));
+              const spd = m.isMiniBoss ? 395 : 355;
+              sim.projectiles.push({
+                x: m.x + m.w / 2,
+                y: m.y + 20,
+                vx: (dx / dist) * spd,
+                vy: (dy / dist) * spd * 0.45,
+                r: m.isMiniBoss ? 11 : 9,
+                color: '#fb923c',
+                life: 2.4,
+                fromBoss: m.isMiniBoss,
+                effect: 'fire',
+              });
+              spawnBurst(m.x + m.w / 2, m.y + 20, '#f97316', 5, 80);
+            }
+          } else if (m.kind === 'slow_mage') {
+            // Slow Mage shoots icy frost orbs that slow player movement when hit!
+            m.shootTimer -= dt;
+            if (m.shootTimer <= 0 && dPlayer < 650) {
+              m.shootTimer = m.isMiniBoss ? 1.75 : 2.2;
+              const dx = p.x + p.w / 2 - (m.x + m.w / 2);
+              const dy = p.y + p.h / 2 - (m.y + 20);
+              const dist = Math.max(1, Math.hypot(dx, dy));
+              const spd = m.isMiniBoss ? 345 : 310;
+              sim.projectiles.push({
+                x: m.x + m.w / 2,
+                y: m.y + 20,
+                vx: (dx / dist) * spd,
+                vy: (dy / dist) * spd * 0.45,
+                r: m.isMiniBoss ? 11 : 9,
+                color: '#38bdf8',
+                life: 2.6,
+                fromBoss: m.isMiniBoss,
+                effect: 'slow',
+              });
+              spawnBurst(m.x + m.w / 2, m.y + 20, '#7dd3fc', 5, 75);
+            }
+          } else if (
+            m.isMiniBoss &&
+            (m.kind === 'armored_slime' || m.kind === 'spike_golem' || m.kind === 'iron_brute')
+          ) {
+            // Stage 5+ Guardians actively fire projectiles!
+            m.shootTimer -= dt;
+            if (m.shootTimer <= 0 && dPlayer < 680) {
+              const isBrute = m.kind === 'iron_brute';
+              m.shootTimer = isBrute ? 1.5 : m.kind === 'spike_golem' ? 1.8 : 2.1;
+              const dir = p.x >= m.x ? 1 : -1;
+              const useSlow = isBrute && Math.floor(sim.time) % 2 === 0;
+              sim.projectiles.push({
+                x: m.x + m.w / 2,
+                y: m.y + m.h * 0.42,
+                vx: dir * (isBrute ? 390 : 340),
+                vy: m.kind === 'armored_slime' ? -15 : 0,
+                r: 10,
+                color: useSlow ? '#38bdf8' : m.kind === 'armored_slime' ? '#34d399' : '#fb923c',
+                life: 2.4,
+                fromBoss: true,
+                effect: useSlow ? 'slow' : m.kind === 'armored_slime' ? undefined : 'fire',
               });
             }
           }
@@ -1296,6 +1693,10 @@ export function ParkourGameView({
         if (b.active && b.hp > 0) {
           b.anim += dt * 5;
           if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+          if (b.vulnerableTimer > 0) b.vulnerableTimer = Math.max(0, b.vulnerableTimer - dt);
+          for (const core of sim.bossCores) {
+            if (core.hitFlash > 0) core.hitFlash = Math.max(0, core.hitFlash - dt);
+          }
 
           const phase = b.hp < b.maxHp * 0.35 ? 3 : b.hp < b.maxHp * 0.68 ? 2 : 1;
           const bCenter = b.x + b.w / 2;
@@ -1451,6 +1852,17 @@ export function ParkourGameView({
               }
             }
             if (!hit && sim.boss.active) {
+              for (const core of sim.bossCores) {
+                if (!core.alive) continue;
+                const cy = core.y + Math.sin(sim.time * 3.8 + core.phase) * 8;
+                if (Math.hypot(pr.x - core.x, pr.y - cy) < pr.r + 24) {
+                  damageCore(core, dmg, pr.color);
+                  hit = true;
+                  break;
+                }
+              }
+            }
+            if (!hit && sim.boss.active) {
               const bb = sim.boss;
               if (pr.x + pr.r > bb.x && pr.x - pr.r < bb.x + bb.w && pr.y + pr.r > bb.y && pr.y - pr.r < bb.y + bb.h) {
                 damageBoss(dmg);
@@ -1461,7 +1873,33 @@ export function ParkourGameView({
           } else {
             const d = Math.hypot(p.x + p.w / 2 - pr.x, p.y + p.h / 2 - pr.y);
             if (d < pr.r + 18) {
-              damagePlayer(pr.fromBoss ? 18 : 14, pr.x);
+              if (pr.effect === 'slow') {
+                p.slowTimer = 3.2;
+                setHudSlowed(true);
+                spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#38bdf8', 14, 150);
+                sim.texts.push({
+                  x: p.x + p.w / 2,
+                  y: p.y - 26,
+                  vy: -48,
+                  text: langRef.current === 'ar' ? 'تبطيء!' : 'SLOWED!',
+                  color: '#7dd3fc',
+                  life: 1.15,
+                });
+                damagePlayer(pr.fromBoss ? 18 : 14, pr.x);
+              } else if (pr.effect === 'fire') {
+                spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#f97316', 14, 165);
+                sim.texts.push({
+                  x: p.x + p.w / 2,
+                  y: p.y - 26,
+                  vy: -48,
+                  text: langRef.current === 'ar' ? 'نار!' : 'BURN!',
+                  color: '#fdba74',
+                  life: 0.95,
+                });
+                damagePlayer(pr.fromBoss ? 24 : 20, pr.x);
+              } else {
+                damagePlayer(pr.fromBoss ? 18 : 14, pr.x);
+              }
               sim.projectiles.splice(i, 1);
             }
           }
@@ -1519,6 +1957,11 @@ export function ParkourGameView({
         if (aReady !== lastHudAttack) {
           lastHudAttack = aReady;
           setHudAttackReady(aReady);
+        }
+        const dCeil = Math.ceil(p.dashCd);
+        if (dCeil !== lastHudDashCeil) {
+          lastHudDashCeil = dCeil;
+          setHudDashCd(dCeil);
         }
       }
 
@@ -1939,6 +2382,83 @@ export function ParkourGameView({
           ctx.fillStyle = '#052e16';
           ctx.fillRect(cx - 8, m.y + 9 + squash, 4, 6);
           ctx.fillRect(cx + 4, m.y + 9 + squash, 4, 6);
+        } else if (m.kind === 'fire_mage') {
+          // Fire Mage (ساحر النار) — crimson robe, glowing flame hood & fire staff!
+          const bob = Math.sin(m.anim * 1.4) * 2.5;
+          ctx.fillStyle = flash ? '#ffffff' : '#9a3412';
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(m.x + 2, m.y + 14 + bob, m.w - 4, m.h - 14 - bob, [8, 8, 4, 4]);
+          ctx.fill();
+          ctx.stroke();
+          // Flame hood
+          ctx.fillStyle = flash ? '#ffffff' : '#ea580c';
+          ctx.beginPath();
+          ctx.moveTo(cx, m.y - 6 + bob);
+          ctx.lineTo(m.x + m.w - 4, m.y + 16 + bob);
+          ctx.lineTo(m.x + 4, m.y + 16 + bob);
+          ctx.closePath();
+          ctx.fill();
+          // Fiery eyes
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(cx - 8, m.y + 18 + bob, 6, 4);
+          ctx.fillRect(cx + 2, m.y + 18 + bob, 6, 4);
+          // Flame Staff
+          const staffX = m.vx >= 0 ? m.x + m.w + 3 : m.x - 3;
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(staffX, m.y + m.h);
+          ctx.lineTo(staffX, m.y + 6 + bob);
+          ctx.stroke();
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.arc(staffX, m.y + 4 + bob, m.isMiniBoss ? 8 : 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(staffX, m.y + 4 + bob, m.isMiniBoss ? 4 : 3, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (m.kind === 'slow_mage') {
+          // Slow/Frost Mage (ساحر التبطيء) — indigo robe, ice hood & frost orb staff!
+          const bob = Math.sin(m.anim * 1.4) * 2.5;
+          ctx.fillStyle = flash ? '#ffffff' : '#1e3a8a';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.roundRect(m.x + 2, m.y + 14 + bob, m.w - 4, m.h - 14 - bob, [8, 8, 4, 4]);
+          ctx.fill();
+          ctx.stroke();
+          // Frost hood
+          ctx.fillStyle = flash ? '#ffffff' : '#0284c7';
+          ctx.beginPath();
+          ctx.moveTo(cx, m.y - 6 + bob);
+          ctx.lineTo(m.x + m.w - 4, m.y + 16 + bob);
+          ctx.lineTo(m.x + 4, m.y + 16 + bob);
+          ctx.closePath();
+          ctx.fill();
+          // Glowing cyan eyes
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(cx - 8, m.y + 18 + bob, 6, 4);
+          ctx.fillRect(cx + 2, m.y + 18 + bob, 6, 4);
+          // Ice Staff
+          const staffX = m.vx >= 0 ? m.x + m.w + 3 : m.x - 3;
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(staffX, m.y + m.h);
+          ctx.lineTo(staffX, m.y + 6 + bob);
+          ctx.stroke();
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(staffX, m.y + 4 + bob, m.isMiniBoss ? 8 : 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#bae6fd';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(staffX, m.y + 4 + bob, m.isMiniBoss ? 11 : 9, 0, Math.PI * 2);
+          ctx.stroke();
         } else if (m.kind === 'archer') {
           ctx.fillStyle = flash ? '#ffffff' : '#7e22ce';
           ctx.beginPath();
@@ -2011,19 +2531,78 @@ export function ParkourGameView({
         }
       }
 
-      // Boss rendering (Stages 10, 20, 30, 40, 50)
+      // Boss Mission Crystals & Energy Tether Beams!
       const b = sim.boss;
       if (b.active && b.hp > 0) {
         const bc = b.config;
         const bcx = b.x + b.w / 2;
+        const bcy = b.y + b.h / 2;
+
+        // Draw glowing energy beams linking active crystals straight to the boss shield
+        for (const core of sim.bossCores) {
+          if (!core.alive) continue;
+          const cy = core.y + Math.sin(sim.time * 3.8 + core.phase) * 8;
+          ctx.strokeStyle = 'rgba(56,189,248,0.45)';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(core.x, cy);
+          ctx.lineTo(bcx, bcy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Crystal diamond glow
+          ctx.fillStyle = core.hitFlash > 0 ? '#ffffff' : 'rgba(56,189,248,0.28)';
+          ctx.beginPath();
+          ctx.arc(core.x, cy, 28 + Math.sin(sim.time * 6 + core.phase) * 3, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = core.hitFlash > 0 ? '#ffffff' : '#38bdf8';
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(core.x, cy - 22);
+          ctx.lineTo(core.x + 16, cy);
+          ctx.lineTo(core.x, cy + 22);
+          ctx.lineTo(core.x - 16, cy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Small crystal HP bar
+          ctx.fillStyle = 'rgba(0,0,0,0.75)';
+          ctx.fillRect(core.x - 20, cy - 34, 40, 5);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(core.x - 20, cy - 34, 40 * Math.max(0, core.hp / core.maxHp), 5);
+        }
+
         const glowColor = b.state === 'telegraph' ? '#ef4444' : b.hitFlash > 0 ? '#ffffff' : bc.accentColor;
-        const aura = ctx.createRadialGradient(bcx, b.y + b.h / 2, 16, bcx, b.y + b.h / 2, 98);
+        const aura = ctx.createRadialGradient(bcx, bcy, 16, bcx, bcy, 98);
         aura.addColorStop(0, glowColor + '77');
         aura.addColorStop(1, 'transparent');
         ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.arc(bcx, b.y + b.h / 2, 98, 0, Math.PI * 2);
+        ctx.arc(bcx, bcy, 98, 0, Math.PI * 2);
         ctx.fill();
+
+        // Boss Energy Shield ring when protected by crystals, or golden vulnerable ring!
+        if (b.shieldActive) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(bcx, bcy, 76 + Math.sin(sim.time * 7) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(56,189,248,0.12)';
+          ctx.fill();
+        } else if (b.vulnerableTimer > 0) {
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 3.5;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.arc(bcx, bcy, 74, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
 
         ctx.fillStyle = bc.capeColor;
         ctx.beginPath();
@@ -2083,9 +2662,19 @@ export function ParkourGameView({
         ctx.fillText(bc.name, bcx, b.y - 26);
       }
 
+      // Dash ghost afterimages
+      for (const gh of sim.dashGhosts) {
+        ctx.globalAlpha = Math.max(0, gh.life / 0.22) * 0.45;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.roundRect(gh.x + 2, gh.y + 8, PLAYER_W - 4, PLAYER_H - 8, 8);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
       // Player character + equipped weapon & VFX
       const pl = sim.player;
-      const blink = pl.invuln > 0 && Math.floor(pl.invuln * 14) % 2 === 0;
+      const blink = pl.invuln > 0 && !pl.isDashing && Math.floor(pl.invuln * 14) % 2 === 0;
       if (!blink) {
         const pcx = pl.x + pl.w / 2;
         const eqCfg = WEAPONS[pl.equippedWeapon];
@@ -2105,9 +2694,18 @@ export function ParkourGameView({
         ctx.fillRect(pl.x + 5 + legSwing * 0.5, pl.y + 30, 8, 14);
         ctx.fillRect(pl.x + 17 - legSwing * 0.5, pl.y + 30, 8, 14);
 
+        // Frost aura when slowed
+        if (pl.slowTimer > 0) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(pcx, pl.y + pl.h * 0.5, 28 + Math.sin(sim.time * 12) * 2, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         // Torso
-        ctx.fillStyle = '#38bdf8';
-        ctx.strokeStyle = '#0f172a';
+        ctx.fillStyle = pl.slowTimer > 0 ? '#7dd3fc' : '#38bdf8';
+        ctx.strokeStyle = pl.slowTimer > 0 ? '#0284c7' : '#0f172a';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.roundRect(pl.x + 2, pl.y + 14, pl.w - 4, 20, 6);
@@ -2192,6 +2790,35 @@ export function ParkourGameView({
           ctx.lineTo(pr.x - pr.r * 1.2, pr.y + pr.r);
           ctx.closePath();
           ctx.fill();
+        } else if (pr.effect === 'fire') {
+          // Blazing fireball visual
+          ctx.fillStyle = 'rgba(239,68,68,0.45)';
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.r * 1.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.r * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (pr.effect === 'slow') {
+          // Icy frost-slow orb visual
+          ctx.fillStyle = 'rgba(56,189,248,0.35)';
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.r * 1.55, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0ea5e9';
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.r * 0.65, 0, Math.PI * 2);
+          ctx.stroke();
         } else {
           ctx.beginPath();
           ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
@@ -2292,11 +2919,23 @@ export function ParkourGameView({
 
           {screen === 'PLAYING' && hudCheckpointActive && (
             <div
-              className="hidden items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[11px] text-emerald-300 sm:flex"
-              title={isAr ? 'نقطة حفظ مفعلة' : 'Checkpoint Active'}
+              className={`hidden items-center gap-1 rounded-lg border px-2 py-1 text-[11px] sm:flex ${
+                hudCheckpointDeaths >= 2
+                  ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                  : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+              }`}
+              title={isAr ? 'نقطة حفظ مفعلة (3 وفيات وتعود للبداية)' : 'Checkpoint Active (3 deaths resets to stage start)'}
             >
               <Flag className="h-3 w-3" aria-hidden="true" />
-              <span>{isAr ? 'محفوظ' : 'CP'}</span>
+              <span>
+                {isAr ? `محفوظ ${3 - hudCheckpointDeaths}/3` : `CP ${3 - hudCheckpointDeaths}/3`}
+              </span>
+            </div>
+          )}
+
+          {screen === 'PLAYING' && hudSlowed && (
+            <div className="flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2 py-1 text-[11px] font-bold text-sky-200">
+              <span>{isAr ? 'مبطّأ!' : 'SLOW'}</span>
             </div>
           )}
 
@@ -2364,7 +3003,7 @@ export function ParkourGameView({
           className="block h-full w-full"
         />
 
-        {/* Dynamic Boss HP Bar (Stages 10, 20, 30, 40, 50) */}
+        {/* Dynamic Boss HP Bar + Mission Objective (Stages 10, 20, 30, 40, 50) */}
         {screen === 'PLAYING' && hudBossVisible && (
           <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-4">
             <div className="w-full max-w-md rounded-xl border border-purple-400/70 bg-slate-950/90 px-4 py-2 text-center shadow-xl">
@@ -2382,6 +3021,15 @@ export function ParkourGameView({
                   style={{ width: `${Math.max(0, (hudBossHp / Math.max(1, hudBossMaxHp)) * 100)}%` }}
                   className="h-full bg-gradient-to-r from-rose-600 via-purple-500 to-yellow-400 transition-all duration-100"
                 />
+              </div>
+              <div className={`mt-1.5 text-[11px] font-bold ${hudBossShield ? 'text-sky-300' : 'text-amber-300'}`}>
+                {hudBossShield
+                  ? isAr
+                    ? `🔒 المهمة: اكسر كريستالات الدرع (${hudBossCoresBroken}/3)`
+                    : `MISSION: Break Shield Crystals (${hudBossCoresBroken}/3)`
+                  : isAr
+                    ? '⚡ الدرع مكسور! اضرب البوس الآن!'
+                    : 'SHIELD BROKEN! STRIKE NOW!'}
               </div>
             </div>
           </div>
@@ -2452,12 +3100,33 @@ export function ParkourGameView({
               </div>
               <span className="rounded bg-slate-950/70 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
                 {isAr
-                  ? `السلاح: ${equippedCfg.nameAr} Lv.${equippedLvl} (${equippedDmg} ضرر) · J/ضغط للهجوم · 1–6 للتبديل`
-                  : `${equippedCfg.nameEn} Lv.${equippedLvl} (${equippedDmg} DMG) · J/Click Attack · 1–6 Switch`}
+                  ? `السلاح: ${equippedCfg.nameAr} Lv.${equippedLvl} (${equippedDmg} ضرر) · J/ضغط للهجوم · Shift/C للداش · 1–6 للتبديل`
+                  : `${equippedCfg.nameEn} Lv.${equippedLvl} (${equippedDmg} DMG) · J/Click Attack · Shift/C Dash · 1–6 Switch`}
               </span>
             </div>
 
             <div className="pointer-events-auto flex items-center gap-2">
+              <button
+                type="button"
+                onPointerDown={() => { inputRef.current.dashQueued = 0.16; }}
+                disabled={hudDashCd > 0}
+                className={`relative flex h-14 w-14 flex-col items-center justify-center rounded-2xl border text-[10px] font-black transition-all active:scale-95 ${
+                  hudDashCd <= 0
+                    ? 'border-sky-300 bg-cyan-500/90 text-slate-950 shadow-lg shadow-cyan-500/30 cursor-pointer'
+                    : 'border-white/15 bg-slate-950/75 text-slate-400 cursor-not-allowed'
+                }`}
+                aria-label="Dash"
+                title={isAr ? 'داش (Shift / C) كل 3 ثوانٍ' : 'Dash (Shift / C) every 3s'}
+              >
+                {hudDashCd <= 0 ? (
+                  <>
+                    <Wind className="h-5 w-5" aria-hidden="true" />
+                    <span>{isAr ? 'داش' : 'DASH'}</span>
+                  </>
+                ) : (
+                  <span className="font-mono text-base font-black text-sky-300">{hudDashCd}s</span>
+                )}
+              </button>
               <button
                 type="button"
                 onPointerDown={() => { inputRef.current.attackQueued = 0.14; }}

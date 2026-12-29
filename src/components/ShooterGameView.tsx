@@ -128,6 +128,15 @@ const HEAL_INTERVAL_SEC = 8;
 const HEAL_AMOUNT = 20;
 const MEDKIT_SPAWN_INTERVAL_SEC = 10;
 const MEDKIT_HEAL_AMOUNT = 10;
+const SECRET_HEAL_INTERVAL_SEC = 4;
+const SECRET_MAX_HP = 200;
+const SECRET_WEAPON_IDS = new Set<ShooterWeaponId>(SECRET_WEAPONS.map((w) => w.id));
+const SECRET_GLOW_HEX: Partial<Record<ShooterWeaponId, number>> = {
+  adel: 0xfbbf24,
+  the_azzooz: 0xff3b30,
+  hyper_nova: 0x38bdf8,
+  void_ruler: 0xe879f9,
+};
 const GRENADE_COOLDOWN_SEC = 10;
 const GRENADE_DAMAGE = 50;
 const GRENADE_FUSE_SEC = 1.55;
@@ -240,6 +249,7 @@ function ArenaShooterView({
   const [reloading, setReloading] = useState(false);
   const [reloadPct, setReloadPct] = useState(0);
   const [hp, setHp] = useState(100);
+  const [maxHp, setMaxHp] = useState(100);
   const [healCountdown, setHealCountdown] = useState(HEAL_INTERVAL_SEC);
   const [healFlash, setHealFlash] = useState(false);
   const [lastHealGain, setLastHealGain] = useState(HEAL_AMOUNT);
@@ -914,10 +924,63 @@ function ArenaShooterView({
       });
     }
 
-    // Pre-build ALL composite weapon viewmodels (25 standard + hidden vault) attached to camera
+    // Pre-build ALL composite weapon viewmodels (25 standard + hidden glowing vault) attached to camera
     const viewModels = {} as Record<ShooterWeaponId, BuiltViewModel>;
+    const secretGlowRefs: Partial<
+      Record<
+        ShooterWeaponId,
+        {
+          mats: THREE.MeshStandardMaterial[];
+          rings: THREE.Mesh[];
+          light: THREE.PointLight;
+          baseColor: number;
+        }
+      >
+    > = {};
     for (const spec of ALL_WEAPONS) {
       const vm = buildWeaponViewModel(spec, false);
+      if (SECRET_WEAPON_IDS.has(spec.id)) {
+        const glowHex = SECRET_GLOW_HEX[spec.id] ?? 0xfbbf24;
+        const glowMats: THREE.MeshStandardMaterial[] = [];
+        const rings: THREE.Mesh[] = [];
+        vm.group.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const m = mesh.material;
+          if (m instanceof THREE.MeshStandardMaterial) {
+            const shiny = m.clone();
+            shiny.metalness = 0.92;
+            shiny.roughness = 0.14;
+            shiny.emissive = new THREE.Color(glowHex);
+            shiny.emissiveIntensity = 0.65;
+            mesh.material = shiny;
+            glowMats.push(shiny);
+          }
+        });
+        // Add shimmering glowing aura rings & energy light along barrel
+        const ringGeo = new THREE.TorusGeometry(0.055, 0.008, 8, 20);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: glowHex,
+          transparent: true,
+          opacity: 0.9,
+        });
+        for (const rz of [-0.14, -0.32]) {
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.position.set(0, 0.025, rz);
+          vm.group.add(ring);
+          rings.push(ring);
+        }
+        const strip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.072, 0.012, 0.42),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })
+        );
+        strip.position.set(0, 0.052, -0.2);
+        vm.group.add(strip);
+        const glowLight = new THREE.PointLight(glowHex, 1.8, 3.2);
+        glowLight.position.set(0, 0.08, -0.26);
+        vm.group.add(glowLight);
+        secretGlowRefs[spec.id] = { mats: glowMats, rings, light: glowLight, baseColor: glowHex };
+      }
       vm.group.visible = spec.id === 'm4a1';
       camera.add(vm.group);
       viewModels[spec.id] = vm;
@@ -1129,6 +1192,7 @@ function ArenaShooterView({
     let onGround = true;
     let playerHp = 100;
     let maxPlayerHp = 100;
+    let secretBuffActive = false;
     let healTimer = 0;
     let healFlashTimer = 0;
     let lastHealCountdown = HEAL_INTERVAL_SEC;
@@ -1248,6 +1312,19 @@ function ArenaShooterView({
       setReloadPct(0);
       setActiveWeapon(next);
       applyWeaponVisibility(next);
+      if (SECRET_WEAPON_IDS.has(next)) {
+        secretBuffActive = true;
+        maxPlayerHp = SECRET_MAX_HP;
+        playerHp = SECRET_MAX_HP;
+        setMaxHp(SECRET_MAX_HP);
+        setHp(SECRET_MAX_HP);
+        healTimer = 0;
+        lastHealCountdown = SECRET_HEAL_INTERVAL_SEC;
+        setHealCountdown(SECRET_HEAL_INTERVAL_SEC);
+        setLastHealGain(HEAL_AMOUNT);
+        healFlashTimer = 1.1;
+        setHealFlash(true);
+      }
       syncActiveAmmoUI();
       if (soundRef.current && !force) playWeaponSwitchSound();
     };
@@ -1755,8 +1832,10 @@ function ArenaShooterView({
       setGrenadeCd(0);
       screenShake = 0;
 
+      secretBuffActive = false;
       maxPlayerHp = 100;
       playerHp = maxPlayerHp;
+      setMaxHp(100);
       setHp(playerHp);
       setLastHealGain(chosenMode === 'hardcore' ? MEDKIT_HEAL_AMOUNT : HEAL_AMOUNT);
       medkitSpawned = false;
@@ -2125,6 +2204,21 @@ function ArenaShooterView({
           fireShot();
         }
 
+        // Shimmering glow & spinning aura rings on equipped secret weapons
+        const glowInfo = secretGlowRefs[currentWeapon];
+        if (glowInfo) {
+          const pulse = 0.55 + Math.sin(now * 0.0065) * 0.42;
+          for (let g = 0; g < glowInfo.mats.length; g++) {
+            glowInfo.mats[g].emissiveIntensity = pulse;
+          }
+          glowInfo.light.intensity = 1.2 + Math.sin(now * 0.008) * 1.1;
+          for (let r = 0; r < glowInfo.rings.length; r++) {
+            glowInfo.rings[r].rotation.z = now * 0.003 * (r % 2 === 0 ? 1 : -1);
+            const rs = 0.92 + Math.sin(now * 0.007 + r * 1.4) * 0.16;
+            glowInfo.rings[r].scale.setScalar(rs);
+          }
+        }
+
         if (slideCooldown > 0) {
           slideCooldown = Math.max(0, slideCooldown - dt);
         }
@@ -2352,34 +2446,37 @@ function ArenaShooterView({
           setCrosshairSpread(nextSpread);
         }
 
-        // Periodic +20 HP regen every 8 seconds in Standard/Gun Game,
-        // and random +10 HP Medkit pickup every 10s in HARDCORE
-        if (modeRef.current !== 'hardcore') {
-          if (medkitSpawned) {
+        // Periodic HP regen:
+        // - Secret OP weapon equipped: +20 HP every 4s up to 200 HP (in ALL modes!)
+        // - Standard/Gun Game: +20 HP every 8s up to 100 HP
+        // - Hardcore (normal): random +10 HP Medkit pickup every 10s
+        if (secretBuffActive || modeRef.current !== 'hardcore') {
+          if (medkitSpawned && !secretBuffActive) {
             medkitSpawned = false;
             medkitGroup.visible = false;
             setMedkitActive(false);
           }
+          const effInterval = secretBuffActive ? SECRET_HEAL_INTERVAL_SEC : HEAL_INTERVAL_SEC;
           if (playerHp < maxPlayerHp) {
             healTimer += dt;
-            if (healTimer >= HEAL_INTERVAL_SEC) {
-              healTimer -= HEAL_INTERVAL_SEC;
+            if (healTimer >= effInterval) {
+              healTimer -= effInterval;
               playerHp = Math.min(maxPlayerHp, playerHp + HEAL_AMOUNT);
               setHp(Math.round(playerHp));
               setLastHealGain(HEAL_AMOUNT);
               healFlashTimer = 1.0;
               setHealFlash(true);
             }
-            const nextCountdown = Math.max(1, Math.ceil(HEAL_INTERVAL_SEC - healTimer));
+            const nextCountdown = Math.max(1, Math.ceil(effInterval - healTimer));
             if (nextCountdown !== lastHealCountdown) {
               lastHealCountdown = nextCountdown;
               setHealCountdown(nextCountdown);
             }
           } else {
             healTimer = 0;
-            if (lastHealCountdown !== HEAL_INTERVAL_SEC) {
-              lastHealCountdown = HEAL_INTERVAL_SEC;
-              setHealCountdown(HEAL_INTERVAL_SEC);
+            if (lastHealCountdown !== effInterval) {
+              lastHealCountdown = effInterval;
+              setHealCountdown(effInterval);
             }
           }
         } else {
@@ -3018,25 +3115,33 @@ function ArenaShooterView({
                       +{lastHealGain}
                     </span>
                   )}
-                  <span className="font-mono text-base tabular-nums">{hp}</span>
+                  <span className={`font-mono text-base tabular-nums ${maxHp > 100 ? 'text-amber-300 font-black' : ''}`}>
+                    {maxHp > 100 ? `${hp}/${maxHp}` : hp}
+                  </span>
                 </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/15">
                 <div
-                  style={{ width: `${Math.min(100, Math.round(hp))}%` }}
+                  style={{ width: `${Math.min(100, Math.round((hp / maxHp) * 100))}%` }}
                   className={`h-full transition-all duration-150 ${
-                    hp > 35 ? (isHardcore ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-rose-500'
+                    maxHp > 100
+                      ? 'bg-gradient-to-r from-emerald-400 via-amber-300 to-yellow-400'
+                      : hp > 35
+                        ? isHardcore
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                        : 'bg-rose-500'
                   }`}
                 />
               </div>
-              {!isHardcore && hp < 100 && (
+              {(!isHardcore || maxHp > 100) && hp < maxHp && (
                 <p className="mt-1.5 text-[10px] font-medium text-emerald-300/90">
                   {isAr
                     ? `+${HEAL_AMOUNT} خلال ${healCountdown}ث`
                     : `+${HEAL_AMOUNT} in ${healCountdown}s`}
                 </p>
               )}
-              {isHardcore && (
+              {isHardcore && maxHp <= 100 && (
                 <p
                   className={`mt-1.5 text-[10px] font-semibold ${
                     medkitActive ? 'text-emerald-300 animate-pulse' : 'text-amber-300/85'
@@ -3185,22 +3290,29 @@ function ArenaShooterView({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {SECRET_WEAPONS.map((w) => {
                 const selected = activeWeapon === w.id;
+                const glowHex = `#${(SECRET_GLOW_HEX[w.id] ?? 0xfbbf24).toString(16).padStart(6, '0')}`;
                 return (
                   <button
                     key={w.id}
                     type="button"
                     onClick={() => actionsRef.current.selectSecretWeapon(w.id)}
-                    className={`cursor-pointer rounded-xl border-2 p-4 text-start transition-all hover:scale-[1.02] ${
+                    style={{
+                      boxShadow: selected
+                        ? `0 0 28px ${glowHex}aa, inset 0 0 14px rgba(255,255,255,0.4)`
+                        : `0 0 18px ${glowHex}55`,
+                      borderColor: glowHex,
+                    }}
+                    className={`cursor-pointer rounded-xl border-2 p-4 text-start transition-all hover:scale-[1.03] ${
                       selected
-                        ? 'border-amber-300 bg-gradient-to-br from-amber-500 to-yellow-600 text-slate-950 shadow-lg shadow-amber-500/30'
-                        : 'border-amber-400/35 bg-slate-950/90 text-white hover:border-amber-300'
+                        ? 'bg-gradient-to-br from-amber-400 via-yellow-300 to-amber-500 text-slate-950'
+                        : 'bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-white hover:brightness-115'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-lg font-black tracking-tight">{w.nameEn}</span>
                       <span
                         className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-black uppercase ${
-                          selected ? 'bg-slate-950 text-amber-300' : 'bg-amber-400/20 text-amber-300'
+                          selected ? 'bg-slate-950 text-amber-300' : 'bg-white/15 text-amber-200'
                         }`}
                       >
                         {w.archetype}
@@ -3208,6 +3320,9 @@ function ArenaShooterView({
                     </div>
                     <p className={`mt-2 font-mono text-xs font-bold ${selected ? 'text-slate-900' : 'text-emerald-300'}`}>
                       DMG {w.damage} ×{w.pellets} · {w.magSize}rd · {w.fireRateMs}ms
+                    </p>
+                    <p className={`mt-1 text-[11px] font-bold ${selected ? 'text-slate-950' : 'text-amber-300'}`}>
+                      {isAr ? 'دم 200 · شفاء +20 كل 4 ثوانٍ ✨' : '200 HP · +20 Regen / 4s ✨'}
                     </p>
                   </button>
                 );

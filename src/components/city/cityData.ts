@@ -278,6 +278,33 @@ export const citySound = {
     o.start(now);
     o.stop(now + 0.1);
   },
+  slap() {
+    const ctx = cityCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crisp cartoon smack + skyward launching whistle
+    const o1 = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    o1.type = 'sawtooth';
+    o1.frequency.setValueAtTime(220, now);
+    o1.frequency.exponentialRampToValueAtTime(60, now + 0.08);
+    g1.gain.setValueAtTime(0.18, now);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    o1.connect(g1).connect(ctx.destination);
+    o1.start(now);
+    o1.stop(now + 0.1);
+
+    const o2 = ctx.createOscillator();
+    const g2 = ctx.createGain();
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(340, now + 0.06);
+    o2.frequency.exponentialRampToValueAtTime(1650, now + 0.85);
+    g2.gain.setValueAtTime(0.09, now + 0.06);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    o2.connect(g2).connect(ctx.destination);
+    o2.start(now + 0.06);
+    o2.stop(now + 0.95);
+  },
   citizen() {
     const ctx = cityCtx();
     if (!ctx) return;
@@ -423,6 +450,13 @@ export interface BuiltCitizen {
   prankDuration: number;
   dizzyCenterX: number;
   dizzyCenterZ: number;
+  slappedToSun?: boolean;
+  slapTime?: number;
+  slapStartX?: number;
+  slapStartZ?: number;
+  slapTargetX?: number;
+  slapTargetY?: number;
+  slapTargetZ?: number;
 }
 
 function makeTextSprite(text: string, bgColor: string, textColor: string, scaleW = 1.6): THREE.Sprite {

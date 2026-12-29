@@ -104,6 +104,121 @@ export function createWallTexture(baseHex: string, accentHex: string): THREE.Can
   return configureTex(c, 3, 1);
 }
 
+export function createBrickFloorTexture(): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+  const [c, ctx] = makeCanvas(512, 512);
+  // Warm mortar base
+  ctx.fillStyle = '#c8baa6';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 8;
+  const cols = 4;
+  const brickH = 512 / rows;
+  const brickW = 512 / cols;
+  const mortar = 5;
+
+  const palette = ['#a45e43', '#965339', '#b0684b', '#8d4c34', '#ab6245', '#9d583e'];
+
+  const [rc, rctx] = makeCanvas(256, 256);
+  rctx.fillStyle = '#dcdcdc'; // matte mortar
+  rctx.fillRect(0, 0, 256, 256);
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? brickW * 0.5 : 0;
+    for (let col = -1; col <= cols; col++) {
+      const hash = Math.abs((r * 73 + (col + 4) * 31) % palette.length);
+      const bx = col * brickW + offset + mortar * 0.5;
+      const by = r * brickH + mortar * 0.5;
+      const bw = brickW - mortar;
+      const bh = brickH - mortar;
+
+      ctx.fillStyle = palette[hash];
+      ctx.fillRect(bx, by, bw, bh);
+
+      // Subtle bevel highlight & shadow for 3D brick depth
+      ctx.fillStyle = 'rgba(255,235,215,0.16)';
+      ctx.fillRect(bx, by, bw, 4);
+      ctx.fillRect(bx, by, 4, bh);
+      ctx.fillStyle = 'rgba(45,20,12,0.20)';
+      ctx.fillRect(bx, by + bh - 5, bw, 5);
+      ctx.fillRect(bx + bw - 4, by, 4, bh);
+
+      // Fine clay speckles
+      for (let i = 0; i < 16; i++) {
+        const sx = bx + 6 + ((i * 29 + r * 17 + col * 13) % Math.max(10, bw - 12));
+        const sy = by + 6 + ((i * 41 + r * 23 + col * 7) % Math.max(10, bh - 12));
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(65,30,18,0.16)' : 'rgba(255,220,190,0.12)';
+        ctx.fillRect(sx, sy, 3, 2);
+      }
+
+      // Roughness map brick face (slightly satin terracotta)
+      rctx.fillStyle = hash % 2 === 0 ? '#7d7d7d' : '#8c8c8c';
+      rctx.fillRect(bx * 0.5, by * 0.5, bw * 0.5, bh * 0.5);
+    }
+  }
+
+  const map = configureTex(c, 5.2, 4.0);
+  const roughnessMap = new THREE.CanvasTexture(rc);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(5.2, 4.0);
+  roughnessMap.needsUpdate = true;
+  return { map, roughnessMap };
+}
+
+export function createBrickWallTexture(
+  palette: string[] = ['#a64b37', '#944130', '#b5563f', '#893b2b', '#9e4735', '#ad523c'],
+  mortarHex = '#d5c9b8',
+  trimHex = '#5a3924',
+  repeatX = 3.5,
+  repeatY = 1.4
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = mortarHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 12;
+  const cols = 4;
+  const brickH = 512 / rows;
+  const brickW = 512 / cols;
+  const mortar = 5;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? brickW * 0.5 : 0;
+    for (let col = -1; col <= cols; col++) {
+      const hash = Math.abs((r * 59 + (col + 5) * 43) % palette.length);
+      const bx = col * brickW + offset + mortar * 0.5;
+      const by = r * brickH + mortar * 0.5;
+      const bw = brickW - mortar;
+      const bh = brickH - mortar;
+
+      ctx.fillStyle = palette[hash];
+      ctx.fillRect(bx, by, bw, bh);
+
+      // Top light & bottom dark bevel
+      ctx.fillStyle = 'rgba(255,235,215,0.14)';
+      ctx.fillRect(bx, by, bw, 3);
+      ctx.fillStyle = 'rgba(30,12,8,0.22)';
+      ctx.fillRect(bx, by + bh - 4, bw, 4);
+
+      // Brick surface grain
+      for (let i = 0; i < 14; i++) {
+        const sx = bx + 6 + ((i * 31 + r * 19 + col * 11) % Math.max(10, bw - 12));
+        const sy = by + 4 + ((i * 23 + r * 13 + col * 29) % Math.max(8, bh - 8));
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255,220,195,0.10)' : 'rgba(40,16,10,0.14)';
+        ctx.fillRect(sx, sy, 4, 2);
+      }
+    }
+  }
+
+  // Subtle dark wooden baseboard trim along the bottom
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(0, 468, 512, 44);
+  ctx.fillStyle = 'rgba(255,235,205,0.22)';
+  ctx.fillRect(0, 464, 512, 5);
+
+  return configureTex(c, repeatX, repeatY);
+}
+
 export function createSidewalkTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = '#cbd5e1';

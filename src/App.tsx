@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CardWarView } from './components/CardWarView';
 import { ChessGameView } from './components/ChessGameView';
 import { CityBuilderView } from './components/CityBuilderView';
+import { FighterGameView } from './components/FighterGameView';
 import { FootballDraftView } from './components/FootballDraftView';
 import { GroupGamesView } from './components/GroupGamesView';
 import { HomeView } from './components/HomeView';
@@ -302,6 +303,12 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [soundEnabled]);
 
+  const handleOpenFighter = useCallback(() => {
+    if (soundEnabled) playClickSound();
+    setView('FIGHTER');
+    window.scrollTo({ top: 0 });
+  }, [soundEnabled]);
+
   const handleRecordKrillionBest = useCallback((gameId: string, depth: number) => {
     const saved = saveKrillionBest(gameId, depth);
     setKrillionBests(saved.bests);
@@ -449,6 +456,17 @@ export default function App() {
     );
   }
 
+  if (view === 'FIGHTER') {
+    return (
+      <FighterGameView
+        lang={lang}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        onExit={navigateHome}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0C0F14] dark:text-[#F1F5F9]">
       <TopBar
@@ -486,6 +504,7 @@ export default function App() {
             onOpenSupermarket={handleOpenSupermarket}
             onOpenCity={handleOpenCity}
             onOpenCardWar={handleOpenCardWar}
+            onOpenFighter={handleOpenFighter}
             onOpenRecords={navigateRecords}
           />
         )}

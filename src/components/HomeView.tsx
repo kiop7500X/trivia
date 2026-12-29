@@ -44,6 +44,7 @@ interface HomeViewProps {
   onOpenSupermarket: () => void;
   onOpenCity: () => void;
   onOpenCardWar: () => void;
+  onOpenFighter: () => void;
   onOpenRecords: () => void;
 }
 
@@ -91,6 +92,7 @@ export function HomeView({
   onOpenSupermarket,
   onOpenCity,
   onOpenCardWar,
+  onOpenFighter,
   onOpenRecords,
 }: HomeViewProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
@@ -245,6 +247,15 @@ export function HomeView({
             >
               <Swords className="h-4 w-4 text-amber-300" aria-hidden="true" />
               <span>{lang === 'ar' ? 'حرب البطاقات' : 'Card War'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenFighter}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-fuchsia-700 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-pink-300/55 shadow-sm transition-colors duration-150 hover:bg-fuchsia-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Flame className="h-4 w-4 text-amber-300" aria-hidden="true" />
+              <span>{lang === 'ar' ? 'قتال 2D (20 مقاتل)' : '2D Fighter (20 Heroes)'}</span>
             </button>
 
             <button

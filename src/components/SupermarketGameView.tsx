@@ -64,8 +64,8 @@ import {
   createSectionBannerTexture,
   createSidewalkTexture,
   createStoreSignTexture,
-  createTileFloorTexture,
-  createWallTexture,
+  createBrickFloorTexture,
+  createBrickWallTexture,
   createWoodTexture,
 } from './supermarket/supermarketTextures';
 
@@ -122,6 +122,10 @@ interface CustomerRuntime {
   walkPhase: number;
   wantsLeft: number;
   queueSlot: number;
+  slapped?: boolean;
+  slapVel?: THREE.Vector3;
+  slapSpin?: THREE.Vector3;
+  slapLife?: number;
 }
 
 // Lightweight Web Audio synth for tactile supermarket sounds
@@ -176,6 +180,12 @@ const smSound = {
     playTone(659, 0.14, 'triangle', 0.08, 0.1);
     playTone(784, 0.16, 'triangle', 0.08, 0.2);
     playTone(1046, 0.36, 'sine', 0.09, 0.3);
+  },
+  slap: () => {
+    playTone(190, 0.06, 'sawtooth', 0.18, 0);
+    playTone(760, 0.08, 'square', 0.12, 0.01);
+    playTone(340, 0.22, 'sine', 0.1, 0.05);
+    playTone(980, 0.42, 'sine', 0.07, 0.08);
   },
   error: () => playTone(210, 0.18, 'sawtooth', 0.06),
 };
@@ -541,6 +551,7 @@ export function SupermarketGameView({
       toggleOpen?: () => void;
       toggleMoveMode?: () => void;
       rotateShelf?: () => void;
+      slapCustomer?: () => void;
       syncSave?: () => void;
       refreshStock?: () => void;
     };
@@ -563,7 +574,7 @@ export function SupermarketGameView({
     nextBoxId: initialSave.boxes.reduce((m, b) => Math.max(m, b.id), 10) + 1,
     nextCustId: 1,
     customers: [],
-    spawnTimer: 2.2,
+    spawnTimer: 6.0,
     cashierTimer: 0,
     restockerTimer: 0,
     dirtyShelves: true,
@@ -795,13 +806,13 @@ export function SupermarketGameView({
         cust.target.set(0, 0, 12);
         cust.bagMesh.visible = true;
         cust.basket = [];
-        // Re-index queue
+        // Re-index queue straight back behind each other along -X axis
         g.customers
-          .filter((c) => c.state === 'QUEUED' || c.state === 'TO_CHECKOUT')
+          .filter((c) => !c.slapped && (c.state === 'QUEUED' || c.state === 'TO_CHECKOUT'))
           .sort((a, b) => a.queueSlot - b.queueSlot)
           .forEach((c, idx) => {
             c.queueSlot = idx;
-            c.target.set(1.6, 0, 3.6 + idx * 1.05);
+            c.target.set(Math.max(-6.2, 1.75 - idx * 1.15), 0, 3.2);
           });
       }
       grantCash(session.total, true);
@@ -866,7 +877,7 @@ export function SupermarketGameView({
     // Clear lingering customers cleanly for the new morning
     g.customers.forEach((c) => c.group.parent?.remove(c.group));
     g.customers.length = 0;
-    g.spawnTimer = 2.0;
+    g.spawnTimer = 6.0;
     setQueueCount(0);
     setDay(g.save.day);
     setStoreOpen(true);
@@ -907,7 +918,7 @@ export function SupermarketGameView({
     g.storeOpen = true;
     g.customers.forEach((c) => c.group.parent?.remove(c.group));
     g.customers.length = 0;
-    g.spawnTimer = 2.0;
+    g.spawnTimer = 6.0;
     g.dirtyShelves = true;
     g.dirtyBoxes = true;
     g.dirtyExpansion = true;
@@ -1029,16 +1040,18 @@ export function SupermarketGameView({
     scene.add(sun);
 
     const interiorLights: THREE.PointLight[] = [];
-    for (const lx of [-4.2, 0.4, 4.8]) {
-      const pl = new THREE.PointLight(0xfff7ed, 11.5, 16, 1.6);
-      pl.position.set(lx, 3.85, -1.2);
-      scene.add(pl);
-      interiorLights.push(pl);
+    for (const lx of [-4.4, 0.4, 4.8]) {
+      for (const lz of [-3.2, 2.2]) {
+        const pl = new THREE.PointLight(0xfff5e4, 15.5, 19, 1.45);
+        pl.position.set(lx, 3.82, lz);
+        scene.add(pl);
+        interiorLights.push(pl);
+      }
     }
-    const frontLight = new THREE.PointLight(0xfffbeb, 9.5, 14, 1.6);
-    frontLight.position.set(2.4, 3.6, 3.2);
-    scene.add(frontLight);
-    interiorLights.push(frontLight);
+    const centerFill = new THREE.PointLight(0xfffbeb, 11.5, 18, 1.5);
+    centerFill.position.set(0.3, 3.7, -0.3);
+    scene.add(centerFill);
+    interiorLights.push(centerFill);
 
     // Procedural PBR Textures cache
     const disposables: Array<{ dispose: () => void }> = [];
@@ -1047,12 +1060,28 @@ export function SupermarketGameView({
       return obj;
     };
 
-    const { map: tileMap, roughnessMap: tileRough } = createTileFloorTexture();
-    track(tileMap);
-    track(tileRough);
+    const { map: brickFloorMap, roughnessMap: brickFloorRough } = createBrickFloorTexture();
+    track(brickFloorMap);
+    track(brickFloorRough);
     const woodTex = track(createWoodTexture());
-    const creamWallTex = track(createWallTexture('#f4f1ea', '#8b5e34'));
-    const bakeryWallTex = track(createWallTexture('#e7f0e6', '#2f5e41'));
+    const sideWallBrickTex = track(
+      createBrickWallTexture(
+        ['#b36348', '#a4563d', '#bf6e52', '#994e37', '#ac5c43', '#b8664b'],
+        '#d8ccba',
+        '#5a3924',
+        3.8,
+        1.35
+      )
+    );
+    const backWallBrickTex = track(
+      createBrickWallTexture(
+        ['#9e4836', '#8d3f2f', '#ae543f', '#823728', '#984433', '#a64d3a'],
+        '#d4c7b5',
+        '#1f4d36',
+        4.8,
+        1.35
+      )
+    );
     const sidewalkTex = track(createSidewalkTexture());
     const roadTex = track(createRoadTexture());
     const conveyorTex = track(createConveyorTexture());
@@ -1078,7 +1107,14 @@ export function SupermarketGameView({
     // ── Store Floor, Walls & Ceiling ─────────────────────────────────────────
     const floor = new THREE.Mesh(
       track(new THREE.PlaneGeometry(15.4, 11.8)),
-      track(new THREE.MeshStandardMaterial({ map: tileMap, roughnessMap: tileRough, roughness: 0.28, metalness: 0.08 }))
+      track(
+        new THREE.MeshStandardMaterial({
+          map: brickFloorMap,
+          roughnessMap: brickFloorRough,
+          roughness: 0.62,
+          metalness: 0.04,
+        })
+      )
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0.3, 0, -0.25);
@@ -1088,27 +1124,43 @@ export function SupermarketGameView({
     // Ceiling
     const ceiling = new THREE.Mesh(
       track(new THREE.PlaneGeometry(15.6, 12.0)),
-      track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.92 }))
+      track(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.92 }))
     );
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(0.3, 4.2, -0.25);
     scene.add(ceiling);
 
-    // Recessed glowing ceiling LED light panels
-    const ledGeo = track(new THREE.BoxGeometry(2.6, 0.06, 0.52));
-    const ledMat = track(new THREE.MeshBasicMaterial({ color: 0xfffef5 }));
-    for (const lx of [-4.2, 0.4, 4.8]) {
-      for (const lz of [-3.4, 0.4, 3.2]) {
+    // Framed suspended overhead LED light fixtures
+    const fixtureFrameGeo = track(new THREE.BoxGeometry(2.85, 0.08, 0.68));
+    const fixtureFrameMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 }));
+    const ledGeo = track(new THREE.BoxGeometry(2.65, 0.05, 0.52));
+    const ledMat = track(new THREE.MeshBasicMaterial({ color: 0xfff8e7 }));
+    const rodGeo = track(new THREE.CylinderGeometry(0.018, 0.018, 0.24, 6));
+    const rodMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.7 }));
+    for (const lx of [-4.4, 0.4, 4.8]) {
+      for (const lz of [-3.3, 0.0, 2.9]) {
+        const frame = new THREE.Mesh(fixtureFrameGeo, fixtureFrameMat);
+        frame.position.set(lx, 3.98, lz);
+        scene.add(frame);
+
         const panel = new THREE.Mesh(ledGeo, ledMat);
-        panel.position.set(lx, 4.16, lz);
+        panel.position.set(lx, 3.93, lz);
         scene.add(panel);
+
+        const rodL = new THREE.Mesh(rodGeo, rodMat);
+        rodL.position.set(lx - 1.0, 4.1, lz);
+        scene.add(rodL);
+
+        const rodR = new THREE.Mesh(rodGeo, rodMat);
+        rodR.position.set(lx + 1.0, 4.1, lz);
+        scene.add(rodR);
       }
     }
 
-    // Back wall & Side walls
+    // Back wall & Side walls (warm brick masonry)
     const backWall = new THREE.Mesh(
       track(new THREE.BoxGeometry(15.6, 4.2, 0.28)),
-      track(new THREE.MeshStandardMaterial({ map: bakeryWallTex, roughness: 0.85 }))
+      track(new THREE.MeshStandardMaterial({ map: backWallBrickTex, roughness: 0.88 }))
     );
     backWall.position.set(0.3, 2.1, -6.05);
     backWall.receiveShadow = true;
@@ -1116,7 +1168,7 @@ export function SupermarketGameView({
 
     const leftWall = new THREE.Mesh(
       track(new THREE.BoxGeometry(0.28, 4.2, 11.9)),
-      track(new THREE.MeshStandardMaterial({ map: creamWallTex, roughness: 0.85 }))
+      track(new THREE.MeshStandardMaterial({ map: sideWallBrickTex, roughness: 0.88 }))
     );
     leftWall.position.set(-7.35, 2.1, -0.25);
     leftWall.receiveShadow = true;
@@ -1124,7 +1176,7 @@ export function SupermarketGameView({
 
     const rightWall = new THREE.Mesh(
       track(new THREE.BoxGeometry(0.28, 4.2, 11.9)),
-      track(new THREE.MeshStandardMaterial({ map: creamWallTex, roughness: 0.85 }))
+      track(new THREE.MeshStandardMaterial({ map: sideWallBrickTex, roughness: 0.88 }))
     );
     rightWall.position.set(7.95, 2.1, -0.25);
     rightWall.receiveShadow = true;
@@ -2020,11 +2072,55 @@ export function SupermarketGameView({
       });
     };
 
+    const slapNearestCustomer = () => {
+      let best: CustomerRuntime | null = null;
+      let bestDist = 4.5;
+      for (const c of g.customers) {
+        if (c.slapped) continue;
+        const d = Math.hypot(c.pos.x - playerPos.x, c.pos.z - playerPos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          best = c;
+        }
+      }
+      if (!best) {
+        showToast(isAr ? 'اقترب من زبون لتعطيه كف!' : 'Walk closer to a customer to slap!');
+        return;
+      }
+      best.slapped = true;
+      best.slapLife = 0;
+      const dx = best.pos.x - playerPos.x;
+      const dz = best.pos.z - playerPos.z;
+      const d = Math.max(0.1, Math.hypot(dx, dz));
+      best.slapVel = new THREE.Vector3((dx / d) * 18, 22, (dz / d) * 18);
+      best.slapSpin = new THREE.Vector3(11, 16, 9);
+      best.state = 'LEAVING';
+      // Close checkout if we just slapped the person currently checking out!
+      if (checkoutRef.current && checkoutRef.current.customerId === best.id) {
+        setCheckout(null);
+      }
+      // Re-index remaining queue straight back behind each other
+      g.customers
+        .filter((o) => !o.slapped && (o.state === 'QUEUED' || o.state === 'TO_CHECKOUT'))
+        .sort((a, b) => a.queueSlot - b.queueSlot)
+        .forEach((o, idx) => {
+          o.queueSlot = idx;
+          o.target.set(Math.max(-6.2, 1.75 - idx * 1.15), 0, 3.2);
+        });
+      if (soundRef.current) smSound.slap();
+      showToast(
+        isAr
+          ? `👋 طاااخ! طار ${best.name} وما عاد بيرجع!`
+          : `👋 SLAP! ${best.name} flew away forever!`
+      );
+    };
+
     g.actionFn = {
       interact: () => doInteract(false),
       fastStock: () => doInteract(true),
       dropBox: dropCarriedBox,
       openCheckout: openCheckoutSession,
+      slapCustomer: slapNearestCustomer,
       toggleOpen: () => {
         g.storeOpen = !g.storeOpen;
         g.dirtySign = true;
@@ -2097,6 +2193,7 @@ export function SupermarketGameView({
       if (e.code === 'KeyE') doInteract(false);
       if (e.code === 'KeyF') doInteract(true);
       if (e.code === 'KeyG') dropCarriedBox();
+      if (e.code === 'KeyK') slapNearestCustomer();
       if (e.code === 'KeyO') g.actionFn.toggleOpen?.();
       if (e.code === 'KeyM') g.actionFn.toggleMoveMode?.();
       if (e.code === 'KeyR') g.actionFn.rotateShelf?.();
@@ -2449,14 +2546,14 @@ export function SupermarketGameView({
       doorLeft.position.x = -0.79 - doorSlide;
       doorRight.position.x = 0.79 + doorSlide;
 
-      // Spawn AI customers smoothly while open
+      // Spawn AI customers slowly while open: 25s normal/high, 16s when prices are cheap!
       if (startedRef.current && g.storeOpen && !summaryRef.current) {
-        const maxCust = 3 + g.save.storeExpansion * 2;
+        const maxCust = 3 + g.save.storeExpansion;
         g.spawnTimer -= dt;
-        if (g.spawnTimer <= 0 && g.customers.length < maxCust) {
+        if (g.spawnTimer <= 0 && g.customers.filter((c) => !c.slapped).length < maxCust) {
           const avgRatio =
             PRODUCTS.reduce((acc, p) => acc + g.save.prices[p.id] / p.marketPrice, 0) / PRODUCTS.length;
-          g.spawnTimer = Math.max(3.2, 6.2 * avgRatio - g.save.storeExpansion * 0.6);
+          g.spawnTimer = avgRatio <= 0.96 ? 16 : 25;
           spawnCustomer();
         }
       }
@@ -2464,6 +2561,22 @@ export function SupermarketGameView({
       // Update AI Customers
       for (let i = g.customers.length - 1; i >= 0; i--) {
         const c = g.customers[i];
+        // Slapped customers fly spinning up into the sky and NEVER come back!
+        if (c.slapped && c.slapVel && c.slapSpin) {
+          c.slapLife = (c.slapLife ?? 0) + dt;
+          c.slapVel.y += 12 * dt; // accelerate skyward!
+          c.group.position.addScaledVector(c.slapVel, dt);
+          c.group.rotation.x += c.slapSpin.x * dt;
+          c.group.rotation.y += c.slapSpin.y * dt;
+          c.group.rotation.z += c.slapSpin.z * dt;
+          const sc = Math.max(0.02, 1 - c.slapLife * 0.34);
+          c.group.scale.setScalar(sc);
+          if (c.slapLife >= 2.8) {
+            scene.remove(c.group);
+            g.customers.splice(i, 1);
+          }
+          continue;
+        }
         const dx = c.target.x - c.pos.x;
         const dz = c.target.z - c.pos.z;
         const dist = Math.hypot(dx, dz);
@@ -2526,10 +2639,11 @@ export function SupermarketGameView({
                 c.wantsLeft = 0;
               }
             } else if (c.basket.length > 0) {
-              const queueIdx = g.customers.filter((o) => o.state === 'QUEUED' || o.state === 'TO_CHECKOUT').length;
+              const queueIdx = g.customers.filter((o) => !o.slapped && (o.state === 'QUEUED' || o.state === 'TO_CHECKOUT')).length;
               c.queueSlot = queueIdx;
               c.state = 'TO_CHECKOUT';
-              c.target.set(1.6, 0, 3.6 + queueIdx * 1.05);
+              // Straight back-to-back line behind each other along -X axis (NOT sideways!)
+              c.target.set(Math.max(-6.2, 1.75 - queueIdx * 1.15), 0, 3.2);
             } else {
               c.state = 'LEAVING';
               c.target.set(0, 0, 12);
@@ -2559,11 +2673,11 @@ export function SupermarketGameView({
             front.bagMesh.visible = true;
             front.basket = [];
             g.customers
-              .filter((c) => c.state === 'QUEUED' || c.state === 'TO_CHECKOUT')
+              .filter((c) => !c.slapped && (c.state === 'QUEUED' || c.state === 'TO_CHECKOUT'))
               .sort((a, b) => a.queueSlot - b.queueSlot)
               .forEach((c, idx) => {
                 c.queueSlot = idx;
-                c.target.set(1.6, 0, 3.6 + idx * 1.05);
+                c.target.set(Math.max(-6.2, 1.75 - idx * 1.15), 0, 3.2);
               });
             grantCash(total, true);
             g.save.totalCustomers += 1;
@@ -2924,6 +3038,14 @@ export function SupermarketGameView({
             <span>TAB {isAr ? 'المتجر والطلب' : 'MarketOS'}</span>
             <span className="text-slate-600">·</span>
             <span>O {isAr ? 'فتح/إغلاق' : 'Open/Close'}</span>
+            <span className="text-slate-600">·</span>
+            <button
+              type="button"
+              onClick={() => gameRef.current.actionFn.slapCustomer?.()}
+              className="rounded bg-rose-500/25 px-2 py-0.5 font-bold text-rose-200 hover:bg-rose-500/40 cursor-pointer"
+            >
+              👋 {isAr ? 'كف! (K)' : 'Slap! (K)'}
+            </button>
             {movingShelfId && (
               <>
                 <span className="text-slate-600">·</span>

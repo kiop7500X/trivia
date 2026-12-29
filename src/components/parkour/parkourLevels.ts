@@ -69,7 +69,7 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
     nameAr: 'سيف الحديد',
     nameEn: 'Iron Blade',
     kind: 'melee',
-    damage: 28,
+    damage: 22,
     range: 76,
     cooldown: 0.30,
     dashSpeed: 470,
@@ -82,9 +82,9 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
     nameAr: 'فأس العاصفة',
     nameEn: 'Storm Axe',
     kind: 'melee',
-    damage: 48,
+    damage: 34,
     range: 92,
-    cooldown: 0.42,
+    cooldown: 0.44,
     dashSpeed: 410,
     color: '#f59e0b',
     glow: '#fde047',
@@ -95,10 +95,10 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
     nameAr: 'رمح البرق',
     nameEn: 'Bolt Spear',
     kind: 'melee',
-    damage: 40,
+    damage: 29,
     range: 122,
-    cooldown: 0.28,
-    dashSpeed: 560,
+    cooldown: 0.30,
+    dashSpeed: 540,
     color: '#38bdf8',
     glow: '#bae6fd',
     slotKey: 3,
@@ -108,9 +108,9 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
     nameAr: 'قوس النار',
     nameEn: 'Flame Bow',
     kind: 'ranged',
-    damage: 38,
+    damage: 26,
     range: 640,
-    cooldown: 0.34,
+    cooldown: 0.38,
     dashSpeed: 0,
     projSpeed: 740,
     projRadius: 9,
@@ -123,9 +123,9 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
     nameAr: 'مدفع البلازما',
     nameEn: 'Pulse Blaster',
     kind: 'ranged',
-    damage: 34,
+    damage: 22,
     range: 720,
-    cooldown: 0.22,
+    cooldown: 0.25,
     dashSpeed: 0,
     projSpeed: 880,
     projRadius: 8,
@@ -138,9 +138,9 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
     nameAr: 'مطرقة الرعد',
     nameEn: 'Thunder Hammer',
     kind: 'melee',
-    damage: 66,
+    damage: 44,
     range: 108,
-    cooldown: 0.48,
+    cooldown: 0.50,
     dashSpeed: 390,
     color: '#a855f7',
     glow: '#e9d5ff',
@@ -151,6 +151,8 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
 export type MonsterKind =
   | 'slime'
   | 'archer'
+  | 'fire_mage'
+  | 'slow_mage'
   | 'guard'
   | 'drone'
   | 'armored_slime'
@@ -203,66 +205,66 @@ export const BOSS_CONFIGS: Record<number, BossConfig> = {
     stageNumber: 10,
     tier: 1,
     name: 'SSL GUY',
-    hp: 300,
+    hp: 1200,
     bodyColor: '#0f172a',
     capeColor: '#0369a1',
     accentColor: '#38bdf8',
     eyeColor: '#22d3ee',
     crownColor: '#7dd3fc',
-    speedMult: 1.05,
-    damage: 22,
+    speedMult: 1.28,
+    damage: 50,
   },
   20: {
     stageNumber: 20,
     tier: 2,
     name: 'THE SHADOW',
-    hp: 400,
+    hp: 1800,
     bodyColor: '#18181b',
     capeColor: '#451a03',
     accentColor: '#f59e0b',
     eyeColor: '#fb923c',
     crownColor: '#fbbf24',
-    speedMult: 1.18,
-    damage: 25,
+    speedMult: 1.40,
+    damage: 50,
   },
   30: {
     stageNumber: 30,
     tier: 3,
     name: '???',
-    hp: 500,
+    hp: 2500,
     bodyColor: '#062c22',
     capeColor: '#4c1d95',
     accentColor: '#34d399',
     eyeColor: '#f472b6',
     crownColor: '#a78bfa',
-    speedMult: 1.32,
-    damage: 28,
+    speedMult: 1.52,
+    damage: 50,
   },
   40: {
     stageNumber: 40,
     tier: 4,
     name: 'X',
-    hp: 620,
+    hp: 3400,
     bodyColor: '#1c0609',
     capeColor: '#7f1d1d',
     accentColor: '#ef4444',
     eyeColor: '#fef08a',
     crownColor: '#fb7185',
-    speedMult: 1.45,
-    damage: 32,
+    speedMult: 1.65,
+    damage: 50,
   },
   50: {
     stageNumber: 50,
     tier: 5,
     name: 'AZZOUZ',
-    hp: 760,
+    hp: 4500,
     bodyColor: '#1e1b4b',
     capeColor: '#581c87',
     accentColor: '#a855f7',
     eyeColor: '#f43f5e',
     crownColor: '#facc15',
-    speedMult: 1.58,
-    damage: 35,
+    speedMult: 1.78,
+    damage: 50,
   },
 };
 
@@ -626,32 +628,64 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
       spikes.push({ x: sx, y: nextY - 22, w: spikeW, h: 22 });
     }
 
-    // Regular monsters on intermediate platforms
+    // Regular monsters on intermediate platforms — unlock NEW enemy types every 5 stages!
+    const tier = Math.floor((stageNumber - 1) / 5);
     const canPlaceGroundMonster =
-      !isLast && !isCheckpoint && kind === 'solid' && w >= 155;
-    const monsterChance = 0.45 + diff * 0.36;
+      !isLast && !isCheckpoint && kind === 'solid' && w >= 145;
+    const monsterChance = Math.min(0.88, 0.48 + diff * 0.38);
 
     if (canPlaceGroundMonster && rng() < monsterChance) {
-      const mRoll = rng();
-      let mKind: MonsterKind = 'slime';
-      if (stageNumber >= 12 && mRoll > 0.72) {
-        mKind = 'guard';
-      } else if (stageNumber >= 5 && mRoll > 0.42) {
-        mKind = 'archer';
-      }
-      const mHp = mKind === 'guard' ? 55 + Math.round(diff * 35) : mKind === 'archer' ? 35 + Math.round(diff * 20) : 25 + Math.round(diff * 15);
-      const mSpeed = mKind === 'slime' ? 72 + diff * 55 : mKind === 'guard' ? 52 + diff * 32 : 28;
+      // Build unlock pool by 5-stage tier:
+      // 1-4: slime
+      // 5-9: slime, archer (shooting bandit)
+      // 10-14: + fire_mage (ساحر النار — shoots fireballs)
+      // 15-19: + slow_mage (ساحر التبطيء — shoots slowing orbs)
+      // 20+: + guard (armored melee brute)
+      const pool: MonsterKind[] = ['slime'];
+      if (stageNumber >= 5) pool.push('archer');
+      if (stageNumber >= 10) pool.push('fire_mage');
+      if (stageNumber >= 15) pool.push('slow_mage');
+      if (stageNumber >= 20) pool.push('guard');
+      // Bias slightly toward newer ranged threats on higher tiers
+      let mKind: MonsterKind = pool[Math.floor(rng() * pool.length)];
+      if (stageNumber >= 10 && stageNumber <= 14 && rng() < 0.42) mKind = 'fire_mage';
+      else if (stageNumber >= 15 && stageNumber <= 19 && rng() < 0.42) mKind = 'slow_mage';
+      else if (stageNumber >= 5 && stageNumber <= 9 && rng() < 0.45) mKind = 'archer';
+
+      const baseHpMap: Record<MonsterKind, number> = {
+        slime: 26,
+        archer: 36,
+        fire_mage: 48,
+        slow_mage: 54,
+        guard: 68,
+        drone: 34,
+        armored_slime: 85,
+        spike_golem: 120,
+        iron_brute: 150,
+      };
+      const mHp = Math.round(baseHpMap[mKind] + tier * 10 + diff * 12);
+      const mSpeed =
+        mKind === 'slime'
+          ? 70 + diff * 48
+          : mKind === 'guard'
+            ? 54 + diff * 34
+            : mKind === 'fire_mage' || mKind === 'slow_mage'
+              ? 24 + diff * 16
+              : 28;
+      const mHeight =
+        mKind === 'guard' ? 46 : mKind === 'fire_mage' || mKind === 'slow_mage' ? 46 : mKind === 'archer' ? 40 : 28;
+
       monsters.push({
         id: nextMonsterId++,
         kind: mKind,
         x: nextX + w * 0.65,
-        y: nextY - 38,
-        minX: nextX + 22,
-        maxX: nextX + w - 22,
+        y: nextY - mHeight,
+        minX: nextX + 20,
+        maxX: nextX + w - 20,
         hp: mHp,
         speed: mSpeed,
       });
-    } else if (!isLast && stageNumber >= 8 && rng() < 0.16 + diff * 0.22) {
+    } else if (!isLast && stageNumber >= 20 && rng() < 0.22 + diff * 0.20) {
       const droneY = Math.max(150, nextY - 120 - Math.round(rng() * 35));
       monsters.push({
         id: nextMonsterId++,
@@ -660,8 +694,8 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
         y: droneY,
         minX: Math.max(120, nextX - 50),
         maxX: nextX + w + 50,
-        hp: 30 + Math.round(diff * 20),
-        speed: 85 + diff * 55,
+        hp: Math.round(36 + tier * 10 + diff * 16),
+        speed: 88 + diff * 55,
       });
     }
 
@@ -698,21 +732,69 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
     curY = nextY;
   }
 
-  // Last platform — Spawn the strong UN-STOMPABLE ARMORED GUARDIAN that MUST be defeated with a WEAPON!
+  // Last platform — End-of-stage GUARDIAN escalates EVERY 5 STAGES!
+  // 1-4: Giant Slime | 5-9: Armored Slime | 10-14: Fire Mage Guardian | 15-19: Slow Mage Guardian | 20-24: Spike Golem | 25+: Iron Brute
   const lastPlat = platforms.find((p) => p.x === platforms.reduce((mx, q) => Math.max(mx, q.x), 0)) ?? platforms[platforms.length - 1];
+  const gTier = Math.floor((stageNumber - 1) / 5);
   const guardianKind: MonsterKind =
-    stageNumber <= 16 ? 'armored_slime' : stageNumber <= 32 ? 'spike_golem' : 'iron_brute';
-  const guardianHp =
-    guardianKind === 'armored_slime'
-      ? Math.round(80 + stageNumber * 3.5)
-      : guardianKind === 'spike_golem'
-        ? Math.round(125 + (stageNumber - 16) * 4)
-        : Math.round(180 + (stageNumber - 32) * 5);
-  const guardianH = guardianKind === 'armored_slime' ? 54 : guardianKind === 'spike_golem' ? 62 : 66;
+    stageNumber < 5
+      ? 'slime'
+      : stageNumber < 10
+        ? 'armored_slime'
+        : stageNumber < 15
+          ? 'fire_mage'
+          : stageNumber < 20
+            ? 'slow_mage'
+            : stageNumber < 25
+              ? 'spike_golem'
+              : 'iron_brute';
+  const guardianBaseHp =
+    guardianKind === 'slime'
+      ? 68
+      : guardianKind === 'armored_slime'
+        ? 112
+        : guardianKind === 'fire_mage'
+          ? 158
+          : guardianKind === 'slow_mage'
+            ? 200
+            : guardianKind === 'spike_golem'
+              ? 250
+              : 300;
+  const guardianHp = Math.round(guardianBaseHp + gTier * 14 + (stageNumber % 5) * 6);
+  const guardianH =
+    guardianKind === 'slime'
+      ? 44
+      : guardianKind === 'armored_slime'
+        ? 54
+        : guardianKind === 'fire_mage' || guardianKind === 'slow_mage'
+          ? 62
+          : guardianKind === 'spike_golem'
+            ? 62
+            : 66;
   const guardianLabelAr =
-    guardianKind === 'armored_slime' ? 'سلايم مدرّع' : guardianKind === 'spike_golem' ? 'غولم الأشواك' : 'الوحش المدرّع';
+    guardianKind === 'slime'
+      ? 'سلايم ضخم'
+      : guardianKind === 'armored_slime'
+        ? 'سلايم مدرّع'
+        : guardianKind === 'fire_mage'
+          ? 'ساحر النار الحارس'
+          : guardianKind === 'slow_mage'
+            ? 'ساحر التبطيء الحارس'
+            : guardianKind === 'spike_golem'
+              ? 'غولم الأشواك'
+              : 'الوحش المدرّع';
   const guardianLabelEn =
-    guardianKind === 'armored_slime' ? 'IRON SLIME' : guardianKind === 'spike_golem' ? 'SPIKE GOLEM' : 'IRON BRUTE';
+    guardianKind === 'slime'
+      ? 'GIANT SLIME'
+      : guardianKind === 'armored_slime'
+        ? 'IRON SLIME'
+        : guardianKind === 'fire_mage'
+          ? 'FIRE MAGE BOSS'
+          : guardianKind === 'slow_mage'
+            ? 'FROST MAGE BOSS'
+            : guardianKind === 'spike_golem'
+              ? 'SPIKE GOLEM'
+              : 'IRON BRUTE';
 
   monsters.push({
     id: nextMonsterId++,
@@ -722,8 +804,8 @@ export function buildParkourStage(stageNumberRaw: number): ParkourStage {
     minX: lastPlat.x + 28,
     maxX: lastPlat.x + lastPlat.w - 110,
     hp: guardianHp,
-    speed: 68 + diff * 48,
-    noStomp: true,
+    speed: 62 + gTier * 10 + diff * 36,
+    noStomp: guardianKind !== 'slime',
     isMiniBoss: true,
     labelAr: guardianLabelAr,
     labelEn: guardianLabelEn,
