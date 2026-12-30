@@ -27,6 +27,7 @@ import {
   playPostClang,
   playPowerChargeSound,
   playPowerShotSound,
+  playSaveSound,
   playSlapSound,
   playSlideSound,
   playWhistleSound,
@@ -52,6 +53,7 @@ interface CareerPitch3DProps {
   fixture: MatchFixture;
   careerGoalsBefore: number;
   isReferee?: boolean;
+  isGoalkeeper?: boolean;
   onFinish: (result: LiveMatchResult) => void;
   onAbortToHub: () => void;
 }
@@ -66,6 +68,7 @@ interface HudSnapshot {
   myGoals: number;
   myAssists: number;
   myDribbles: number;
+  mySaves: number;
   myYellows: number;
   myRed: boolean;
   homeReds: number;
@@ -438,9 +441,11 @@ export function CareerPitch3D({
   fixture,
   careerGoalsBefore,
   isReferee = false,
+  isGoalkeeper = false,
   onFinish,
   onAbortToHub,
 }: CareerPitch3DProps) {
+  const isUserGk = !isReferee && (isGoalkeeper || playerPosition === 'GK');
   const mountRef = useRef<HTMLDivElement | null>(null);
   const radarRef = useRef<HTMLCanvasElement | null>(null);
   const soundRef = useRef(soundEnabled);
@@ -453,6 +458,10 @@ export function CareerPitch3D({
     triggerDribble: () => void;
     triggerSlide: () => void;
     triggerSlap: () => void;
+    gkCatch: () => void;
+    gkParry: () => void;
+    gkDive: (dir: -1 | 1) => void;
+    gkPunt: () => void;
     takeSetPieceSelf: () => void;
     takeSetPieceTeammate: () => void;
     executeOpponentSetPiece: () => void;
@@ -474,6 +483,10 @@ export function CareerPitch3D({
     triggerDribble: () => {},
     triggerSlide: () => {},
     triggerSlap: () => {},
+    gkCatch: () => {},
+    gkParry: () => {},
+    gkDive: () => {},
+    gkPunt: () => {},
     takeSetPieceSelf: () => {},
     takeSetPieceTeammate: () => {},
     executeOpponentSetPiece: () => {},
@@ -498,6 +511,7 @@ export function CareerPitch3D({
     myGoals: 0,
     myAssists: 0,
     myDribbles: 0,
+    mySaves: 0,
     myYellows: 0,
     myRed: false,
     homeReds: 0,
@@ -983,9 +997,10 @@ export function CareerPitch3D({
 
     let placedUser = false;
     FORMATION_HOME.forEach((slot, idx) => {
-      const isUserSlot = !isReferee && !placedUser && slot.role === playerPosition;
+      const targetRole = isUserGk ? 'GK' : playerPosition;
+      const isUserSlot = !isReferee && !placedUser && slot.role === targetRole;
       if (isUserSlot) placedUser = true;
-      const num = isUserSlot ? 10 : slot.num;
+      const num = isUserSlot ? (isUserGk ? 1 : 10) : slot.num;
       const parts = createCompositePlayer(fixture.playerPrimary, fixture.playerSecondary, num, slot.role === 'GK');
       const actor: FieldActor = {
         id: `h-${idx}`,
@@ -1170,6 +1185,9 @@ export function CareerPitch3D({
     let myGoals = 0;
     let myAssists = 0;
     let myDribbles = 0;
+    let mySaves = 0;
+    let gkDiveTimer = 0;
+    let gkDiveDir: -1 | 1 = 1;
     let myYellows = 0;
     let myRed = false;
     let homeReds = 0;
@@ -1276,8 +1294,8 @@ export function CareerPitch3D({
         a.group.position.set(a.x, 0, a.z);
         a.group.rotation.set(0, a.yaw, 0);
       });
-      userActor.x = isReferee ? 6 : 0;
-      userActor.z = isReferee ? 2.5 : 2.8;
+      userActor.x = isReferee ? 6 : isUserGk ? 0 : 0;
+      userActor.z = isReferee ? 2.5 : isUserGk ? HALF_L - 2.6 : 2.8;
       yaw = isReferee ? 0.35 : 0;
       pitch = -0.05;
       ball.x = 0;
@@ -1294,11 +1312,13 @@ export function CareerPitch3D({
       powerWindupTimer = 0;
       setPiece = null;
       aimDots.forEach((d) => { d.visible = false; });
-      owner = kickoffTeam === 'home'
-        ? isReferee
-          ? actors.find((a) => a.team === 'home' && a.role === 'ST' && !a.sentOff) ?? actors[1] ?? null
-          : userActor
-        : actors.find((a) => a.team === 'away' && a.role === 'ST' && !a.sentOff) ?? null;
+      owner = isUserGk
+        ? actors.find((a) => a.team === 'away' && a.role === 'ST' && !a.sentOff) ?? null
+        : kickoffTeam === 'home'
+          ? isReferee
+            ? actors.find((a) => a.team === 'home' && a.role === 'ST' && !a.sentOff) ?? actors[1] ?? null
+            : userActor
+          : actors.find((a) => a.team === 'away' && a.role === 'ST' && !a.sentOff) ?? null;
       confetti.visible = false;
     };
 
@@ -1981,15 +2001,130 @@ export function CareerPitch3D({
       showToast(lang === 'ar' ? 'انطلاق الشوط الثاني!' : '2nd Half Kick-Off!', 'info', 1.8);
     };
 
+    // Dedicated Goalkeeper actions: Catch, Parry/Fly Away, Dive Left/Right, Long Punt (rare GK Goal!)
+    const gkCatchBall = () => {
+      if (!isUserGk || phase !== 'playing') return;
+      if (owner === userActor) {
+        showToast(lang === 'ar' ? 'الكرة في يدك — اضغط Space لتسديدها بعيداً!' : 'You hold the ball — Press Space to punt!', 'info', 1.1);
+        return;
+      }
+      const dist = Math.hypot(ball.x - userActor.x, ball.z - userActor.z);
+      if (dist < 6.8 && ball.y < GOAL_H + 1.4) {
+        owner = userActor;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.vz = 0;
+        isPowerBall = false;
+        pickCooldown = 0.5;
+        lastTouchTeam = 'home';
+        mySaves += 1;
+        if (soundRef.current) playSaveSound();
+        showToast(lang === 'ar' ? 'مسكت الكرة ببراعة! 🧤✅' : 'CLEAN CATCH! 🧤✅', 'save', 1.6);
+      } else {
+        showToast(lang === 'ar' ? 'انتظر اقتراب الكرة من مرماك!' : 'Wait for the ball to get closer!', 'info', 1.0);
+      }
+    };
+
+    const gkParryBall = () => {
+      if (!isUserGk || phase !== 'playing') return;
+      const dist = Math.hypot(ball.x - userActor.x, ball.z - userActor.z);
+      if (dist < 8.0 && ball.y < GOAL_H + 1.9) {
+        owner = null;
+        pickCooldown = 0.45;
+        isPowerBall = false;
+        const side = ball.x >= userActor.x ? 1 : -1;
+        ball.vx = side * (12 + Math.random() * 6);
+        ball.vy = 6.5;
+        ball.vz = -(24 + Math.random() * 7);
+        mySaves += 1;
+        cameraShake = 0.22;
+        if (soundRef.current) playSaveSound();
+        showToast(lang === 'ar' ? 'طيرت الكرة بعيداً! ✋💥' : 'PARRIED AWAY! ✋💥', 'save', 1.6);
+      } else {
+        gkDiveAction(ball.x >= userActor.x ? 1 : -1);
+      }
+    };
+
+    const gkDiveAction = (dir: -1 | 1) => {
+      if (!isUserGk || phase !== 'playing' || gkDiveTimer > 0) return;
+      gkDiveTimer = 0.44;
+      gkDiveDir = dir;
+      userActor.vx = dir * 18.5;
+      userActor.vz = 0;
+      const dist = Math.hypot(ball.x - userActor.x, ball.z - userActor.z);
+      if (dist < 8.2 && ball.y < GOAL_H + 1.6) {
+        owner = null;
+        pickCooldown = 0.45;
+        isPowerBall = false;
+        ball.vx = dir * 14;
+        ball.vy = 5.4;
+        ball.vz = -22;
+        mySaves += 1;
+        cameraShake = 0.2;
+        if (soundRef.current) playSaveSound();
+        showToast(lang === 'ar' ? 'تصدّي طائر خرافي! 🦅🧤' : 'FLYING DIVE SAVE! 🦅🧤', 'save', 1.7);
+      }
+    };
+
+    const gkPuntKick = () => {
+      if (!isUserGk || phase !== 'playing') return;
+      if (owner !== userActor && Math.hypot(ball.x - userActor.x, ball.z - userActor.z) > 5.0) {
+        showToast(lang === 'ar' ? 'امسك الكرة أولاً ثم شت من بعيد!' : 'Catch the ball first to punt!', 'info', 1.2);
+        return;
+      }
+      owner = null;
+      pickCooldown = 0.6;
+      lastTouchTeam = 'home';
+      lastPasser = userActor;
+      lastShooter = userActor;
+      lastUserPassAt = elapsedMatch;
+      userActor.kickTimer = 0.34;
+      cameraShake = 0.34;
+
+      // Rare magical GK goal from across the entire stadium (~13% chance if aiming forward)!
+      const isRareGoalShot = Math.random() < 0.13;
+      if (isRareGoalShot) {
+        isPowerBall = true;
+        powerTrailTimer = 2.6;
+        const targetX = (Math.random() - 0.5) * (GOAL_HALF_W * 1.1);
+        const dx = targetX - ball.x;
+        const dz = -HALF_L - ball.z;
+        const flightTime = 2.2;
+        ball.vx = dx / flightTime;
+        ball.vz = dz / flightTime;
+        ball.vy = 16.5; // soaring parabolic arc OVER the enemy keeper!
+        if (soundRef.current) playPowerShotSound();
+        showToast(lang === 'ar' ? 'تسديدة صاروخية نادرة من الحارس!! 🚀⚽' : 'RARE GK ROCKET GOAL ATTEMPT!! 🚀⚽', 'skill', 2.4);
+      } else {
+        isPowerBall = false;
+        const dirX = -Math.sin(yaw);
+        const dirZ = Math.min(-0.65, -Math.cos(yaw));
+        const len = Math.hypot(dirX, dirZ);
+        ball.vx = (dirX / len) * 38;
+        ball.vz = (dirZ / len) * 38;
+        ball.vy = 11.2;
+        if (soundRef.current) playKickSound(0.95);
+        showToast(lang === 'ar' ? 'ركلة مرمى طويلة!' : 'LONG GOAL KICK!', 'info', 1.3);
+      }
+    };
+
     actionsRef.current = {
       shootTap: () => {
+        if (isUserGk && phase === 'playing') { gkPuntKick(); return; }
         if (phase === 'playing' || phase === 'set_piece_aim') doReleaseShot(0.78);
       },
       triggerPowerShot,
-      passOrCall: doPassOrCall,
+      passOrCall: () => {
+        if (isUserGk && phase === 'playing') { gkCatchBall(); return; }
+        doPassOrCall();
+      },
       triggerDribble: doDribbleSkill,
       triggerSlide: doSlideTackle,
       triggerSlap: doSlapPlayer,
+      gkCatch: gkCatchBall,
+      gkParry: gkParryBall,
+      gkDive: gkDiveAction,
+      gkPunt: gkPuntKick,
       takeSetPieceSelf: startUserSetPieceAim,
       takeSetPieceTeammate,
       executeOpponentSetPiece,
@@ -2063,17 +2198,25 @@ export function CareerPitch3D({
         if (code === 'KeyU') { refBookClosest(true); return; }
       }
 
-      if (code === 'Space' && !e.repeat && phase === 'playing' && !isReferee) {
+      if (isUserGk && phase === 'playing' && !e.repeat) {
+        if (code === 'KeyE') { gkCatchBall(); return; }
+        if (code === 'KeyF' || code === 'KeyQ') { gkParryBall(); return; }
+        if (code === 'KeyZ') { gkDiveAction(-1); return; }
+        if (code === 'KeyC') { gkDiveAction(1); return; }
+        if (code === 'Space') { gkPuntKick(); return; }
+      }
+
+      if (code === 'Space' && !e.repeat && phase === 'playing' && !isReferee && !isUserGk) {
         chargingShot = true;
         shotPower = 0.25;
       }
-      if (code === 'KeyQ' && !e.repeat && !isReferee) {
+      if (code === 'KeyQ' && !e.repeat && !isReferee && !isUserGk) {
         triggerPowerShot();
       }
-      if ((code === 'KeyE' || code === 'KeyR') && !e.repeat && !isReferee) {
+      if ((code === 'KeyE' || code === 'KeyR') && !e.repeat && !isReferee && !isUserGk) {
         doPassOrCall();
       }
-      if (code === 'KeyF' && !e.repeat && !isReferee) {
+      if (code === 'KeyF' && !e.repeat && !isReferee && !isUserGk) {
         doDribbleSkill();
       }
       if (code === 'KeyT' && !e.repeat) {
@@ -2082,7 +2225,7 @@ export function CareerPitch3D({
       if ((code === 'KeyG' || code === 'KeyV') && !e.repeat) {
         doSlapPlayer();
       }
-      if (code === 'KeyC' && !e.repeat) {
+      if (code === 'KeyC' && !e.repeat && !isUserGk) {
         cameraMode = cameraMode === 'fp' ? 'tp' : 'fp';
       }
     };
@@ -2539,6 +2682,12 @@ export function CareerPitch3D({
         const rx = Math.cos(yaw);
         const rz = -Math.sin(yaw);
 
+        if (gkDiveTimer > 0) {
+          gkDiveTimer = Math.max(0, gkDiveTimer - dt);
+          userActor.vx *= Math.pow(0.25, dt);
+          userActor.x = THREE.MathUtils.clamp(userActor.x + userActor.vx * dt, -GOAL_HALF_W - 4, GOAL_HALF_W + 4);
+        }
+
         if (slideActiveTimer > 0) {
           // Friction slowdown during slide tackle
           userActor.vx *= Math.pow(0.28, dt);
@@ -2757,15 +2906,15 @@ export function CareerPitch3D({
               // Opponent attacks player's goal (+Z)
               tx = Math.sin(elapsedMatch * 0.8 + a.number) * 8;
               tz = HALF_L - 8;
-              if (a.z > 24 && Math.random() < dt * (0.9 + Math.max(0, ratingDiff) * 0.04)) {
+              if (a.z > (isUserGk ? 14 : 24) && Math.random() < dt * ((isUserGk ? 1.55 : 0.9) + Math.max(0, ratingDiff) * 0.04)) {
                 owner = null;
                 pickCooldown = 0.35;
                 const dxg = (Math.random() - 0.5) * (GOAL_HALF_W * 1.55) - a.x;
                 const dzg = HALF_L - a.z;
                 const dg = Math.hypot(dxg, dzg);
-                ball.vx = (dxg / dg) * (21 + oppSpeedScale * 5);
-                ball.vz = (dzg / dg) * (21 + oppSpeedScale * 5);
-                ball.vy = 2.4;
+                ball.vx = (dxg / dg) * (20 + oppSpeedScale * 5);
+                ball.vz = (dzg / dg) * (20 + oppSpeedScale * 5);
+                ball.vy = isUserGk ? 2.1 + Math.random() * 1.4 : 2.4;
                 lastTouchTeam = 'away';
                 if (soundRef.current) playKickSound(0.8);
               } else if (Math.random() < dt * 0.45) {
@@ -3228,17 +3377,19 @@ export function CareerPitch3D({
         fpBoots.visible = true;
         const spd = Math.hypot(userActor.vx, userActor.vz);
         const bob = spd > 1 && slideActiveTimer <= 0 && userKnockedTimer <= 0 ? Math.sin(elapsedMatch * 12) * 0.065 : 0;
-        const slideDrop = slideActiveTimer > 0 ? 0.92 : userKnockedTimer > 0 ? 0.85 : 0;
+        const slideDrop = slideActiveTimer > 0 ? 0.92 : userKnockedTimer > 0 ? 0.85 : gkDiveTimer > 0 ? 0.55 : 0;
         const tilt =
-          slideActiveTimer > 0
-            ? 0.2
-            : userKnockedTimer > 0
-              ? 0.34
-              : dribbleActiveTimer > 0
-                ? dribbleDir * 0.09
-                : slapRecoil > 0
-                  ? Math.sin(slapRecoil * 35) * 0.08
-                  : 0;
+          gkDiveTimer > 0
+            ? -gkDiveDir * 0.42
+            : slideActiveTimer > 0
+              ? 0.2
+              : userKnockedTimer > 0
+                ? 0.34
+                : dribbleActiveTimer > 0
+                  ? dribbleDir * 0.09
+                  : slapRecoil > 0
+                    ? Math.sin(slapRecoil * 35) * 0.08
+                    : 0;
         camera.position.set(userActor.x + shakeX, 1.62 - slideDrop + bob + shakeY, userActor.z);
         camera.rotation.order = 'YXZ';
         camera.rotation.set(pitch + (slideActiveTimer > 0 ? 0.14 : 0), yaw, tilt);
@@ -3291,6 +3442,7 @@ export function CareerPitch3D({
           myGoals,
           myAssists,
           myDribbles,
+          mySaves,
           myYellows,
           myRed,
           homeReds,
@@ -3343,7 +3495,7 @@ export function CareerPitch3D({
       pitchTex.dispose();
       renderer.dispose();
     };
-  }, [fixture, isReferee, lang, playerName, playerOverall, playerPosition]);
+  }, [fixture, isReferee, isUserGk, lang, playerName, playerOverall, playerPosition]);
 
   const handleCelebrate = useCallback((style: CelebrationStyle) => {
     actionsRef.current.celebrate(style);
@@ -3716,9 +3868,18 @@ export function CareerPitch3D({
           className="rounded-lg ring-1 ring-white/25 shadow-lg"
         />
         <div className="flex items-center gap-2 rounded-md bg-slate-950/88 px-2 py-1 font-mono text-[11px] tabular-nums text-white ring-1 ring-white/15">
-          <span>G:{hud.myGoals}</span>
-          <span>A:{hud.myAssists}</span>
-          <span>DRB:{hud.myDribbles}</span>
+          {isUserGk ? (
+            <>
+              <span className="text-cyan-300">SV:{hud.mySaves}</span>
+              <span>G:{hud.myGoals}</span>
+            </>
+          ) : (
+            <>
+              <span>G:{hud.myGoals}</span>
+              <span>A:{hud.myAssists}</span>
+              <span>DRB:{hud.myDribbles}</span>
+            </>
+          )}
         </div>
       </div>
 
@@ -3803,7 +3964,60 @@ export function CareerPitch3D({
         </div>
       )}
 
-      {hud.phase === 'playing' && !isReferee && (
+      {hud.phase === 'playing' && !isReferee && isUserGk && (
+        <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
+          <div className="flex items-center gap-2 rounded-lg bg-slate-950/90 px-3 py-1 text-[11px] font-extrabold text-cyan-300 ring-1 ring-cyan-400/50">
+            <span>{lang === 'ar' ? `وضع حارس المرمى 🧤 · التصديات: ${hud.mySaves}` : `Goalkeeper Mode 🧤 · Saves: ${hud.mySaves}`}</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl bg-slate-950/92 px-3 py-2 ring-2 ring-cyan-400/40 shadow-lg">
+            <button
+              type="button"
+              onClick={() => actionsRef.current.gkDive(-1)}
+              className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+            >
+              {lang === 'ar' ? '⬅️ طيران يسار (Z)' : '⬅️ Dive Left (Z)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => actionsRef.current.gkCatch()}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 cursor-pointer whitespace-nowrap"
+            >
+              <Hand className="h-3.5 w-3.5" />
+              <span>{lang === 'ar' ? 'امسك الكرة (E)' : 'Catch (E)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => actionsRef.current.gkParry()}
+              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{lang === 'ar' ? 'إبعاد / تطيير (F)' : 'Parry Away (F)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => actionsRef.current.gkDive(1)}
+              className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+            >
+              {lang === 'ar' ? 'طيران يمين (C) ➡️' : 'Dive Right (C) ➡️'}
+            </button>
+            <button
+              type="button"
+              onClick={() => actionsRef.current.gkPunt()}
+              className="flex items-center gap-1.5 rounded-lg bg-orange-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-orange-400 cursor-pointer whitespace-nowrap"
+            >
+              <Flame className="h-3.5 w-3.5" />
+              <span>{lang === 'ar' ? 'شوت بعيد (Space)' : 'Long Punt (Space)'}</span>
+            </button>
+          </div>
+          <p className="rounded bg-slate-950/75 px-2.5 py-0.5 text-[11px] font-medium text-slate-200">
+            {lang === 'ar'
+              ? 'A/D تحرك بالمرمى · E امسك الكرة · F طيرها بعيد · Z/C قفزة يسار/يمين · Space شوت بعيد (هدف نادر!)'
+              : 'A/D move · E Catch · F Parry · Z/C Dive · Space Long Punt (rare GK goal!)'}
+          </p>
+        </div>
+      )}
+
+      {hud.phase === 'playing' && !isReferee && !isUserGk && (
         <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
           {/* Shot power bar while charging */}
           {hud.shotPower > 0 && (

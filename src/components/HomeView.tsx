@@ -36,6 +36,7 @@ interface HomeViewProps {
   onOpenCity: () => void;
   onOpenCardWar: () => void;
   onOpenFighter: () => void;
+  onOpenHeadSoccer: () => void;
   onQuickRandom: () => void;
   onOpenRecords: () => void;
 }
@@ -129,6 +130,7 @@ export function HomeView({
   onOpenCity,
   onOpenCardWar,
   onOpenFighter,
+  onOpenHeadSoccer,
   onQuickRandom,
   onOpenRecords,
 }: HomeViewProps) {
@@ -163,6 +165,18 @@ export function HomeView({
         image: '/src/assets/images/main_football_career_1798627824637.jpg',
         fallbackGradient: 'from-emerald-700 via-teal-900 to-slate-950',
         onOpen: onOpenFootballCareer,
+      },
+      {
+        id: 'head-soccer',
+        titleAr: 'كرة الرأس 1v1 + البطولة',
+        titleEn: 'Head Soccer 1v1 + Cup',
+        descAr: 'اثنين ضد بعض يشوتون الكرة برأسهم! باور شوت، زحلقة تدويخ، وبطولة من دور 16 للنهائي.',
+        descEn: '1v1 big-head football with power shots, stun slide tackles, and a 16-team knockout cup.',
+        metaAr: 'رياضة · لاعبان وبطولة',
+        metaEn: 'Sports · 2P & Tournament',
+        image: '/src/assets/images/main_head_soccer_1798641405904.jpg',
+        fallbackGradient: 'from-sky-600 via-emerald-800 to-slate-950',
+        onOpen: onOpenHeadSoccer,
       },
       {
         id: 'fighter-2d',
@@ -280,6 +294,7 @@ export function HomeView({
       onOpenFighter,
       onOpenFootballCareer,
       onOpenFootballDraft,
+      onOpenHeadSoccer,
       onOpenHorror,
       onOpenKrillion,
       onOpenParkour,

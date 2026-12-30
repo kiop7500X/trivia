@@ -1,6 +1,6 @@
 import type { Language } from '../../types';
 
-export type CareerPosition = 'ST' | 'LW' | 'RW' | 'CAM' | 'CM' | 'CB';
+export type CareerPosition = 'ST' | 'LW' | 'RW' | 'CAM' | 'CM' | 'CB' | 'GK';
 
 export type LeagueTier = 1 | 2 | 3 | 4 | 5;
 
@@ -171,6 +171,7 @@ export const POSITION_LIST: Array<{
   { id: 'CAM', labelAr: 'صانع ألعاب', labelEn: 'Attacking Mid' },
   { id: 'CM', labelAr: 'لاعب وسط', labelEn: 'Central Mid' },
   { id: 'CB', labelAr: 'مدافع', labelEn: 'Center Back' },
+  { id: 'GK', labelAr: 'حارس مرمى', labelEn: 'Goalkeeper' },
 ];
 
 export const WORLD_LEAGUES: WorldLeague[] = [
@@ -683,6 +684,7 @@ export function simulateMatch(state: CareerState): {
     CAM: 0.28,
     CM: 0.16,
     CB: 0.06,
+    GK: 0.03,
   };
   const posAssistShare: Record<CareerPosition, number> = {
     ST: 0.18,
@@ -691,6 +693,7 @@ export function simulateMatch(state: CareerState): {
     CAM: 0.42,
     CM: 0.28,
     CB: 0.07,
+    GK: 0.06,
   };
 
   let goals = 0;

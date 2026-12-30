@@ -41,6 +41,15 @@ import {
   type TransferOffer,
 } from './career/careerData';
 import { CareerPitch3D, type LiveMatchResult } from './career/CareerPitch3D';
+import {
+  advanceCareerCup,
+  buildCupFixture,
+  CareerTournamentTab,
+  createCareerCup,
+  loadCareerCup,
+  saveCareerCup,
+  type CareerCupState,
+} from './career/CareerTournamentTab';
 
 interface FootballCareerViewProps {
   lang: Language;
@@ -49,7 +58,7 @@ interface FootballCareerViewProps {
   onBackHome: () => void;
 }
 
-type HubTab = 'squad' | 'leagues' | 'history';
+type HubTab = 'squad' | 'cup' | 'leagues' | 'history';
 
 export function FootballCareerView({
   lang,
@@ -59,7 +68,10 @@ export function FootballCareerView({
 }: FootballCareerViewProps) {
   const [career, setCareer] = useState<CareerState | null>(() => loadCareerState());
   const [playingMatch, setPlayingMatch] = useState(false);
+  const [playingCupMatch, setPlayingCupMatch] = useState(false);
+  const [cup, setCup] = useState<CareerCupState | null>(() => loadCareerCup());
   const [refereeMode, setRefereeMode] = useState(false);
+  const [gkMode, setGkMode] = useState(false);
   const [activeTab, setActiveTab] = useState<HubTab>('squad');
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -83,9 +95,44 @@ export function FootballCareerView({
     saveCareerState(next);
   };
 
+  const persistCup = (next: CareerCupState | null) => {
+    setCup(next);
+    saveCareerCup(next);
+  };
+
+  const handleStartCup = () => {
+    if (!career) return;
+    persistCup(createCareerCup(career.clubId, cup?.trophiesWon ?? 0));
+  };
+
+  const handleSkipCupMatch = () => {
+    if (!career || !cup || cup.status !== 'active') return;
+    const cupFix = buildCupFixture(cup, career);
+    if (!cupFix) return;
+    const sim = simulateMatch({ ...career, nextFixture: cupFix });
+    const nextCup = advanceCareerCup(cup, sim.teamScore, sim.oppScore);
+    persistCup(nextCup);
+    if (nextCup.status === 'champion') {
+      persistCareer({
+        ...career,
+        trophies: [
+          ...career.trophies,
+          {
+            id: `cup-${Date.now()}`,
+            titleAr: 'بطل كأس الأندية (دور 16)',
+            titleEn: 'Champions Cup Winner',
+            seasonNumber: career.seasonNumber,
+            clubOrCountry: lang === 'ar' ? cupFix.playerTeamNameAr : cupFix.playerTeamNameEn,
+          },
+        ],
+      });
+    }
+  };
+
   const handleStartCareer = () => {
     const fresh = createNewCareer(newName.trim() || (lang === 'ar' ? 'نجم المستقبل' : 'Rising Star'), newPos, newNatId, startClubId);
     persistCareer(fresh);
+    persistCup(null);
     setConfirmReset(false);
   };
 
@@ -99,6 +146,31 @@ export function FootballCareerView({
   const handleLiveMatchFinish = (res: LiveMatchResult) => {
     setPlayingMatch(false);
     if (!career) return;
+    if (playingCupMatch && cup) {
+      setPlayingCupMatch(false);
+      const cupFix = buildCupFixture(cup, career);
+      const nextCup = advanceCareerCup(cup, res.teamScore, res.oppScore);
+      persistCup(nextCup);
+      const wonCup = nextCup.status === 'champion' && cupFix;
+      persistCareer({
+        ...career,
+        goals: career.goals + res.goals,
+        assists: career.assists + res.assists,
+        trophies: wonCup
+          ? [
+              ...career.trophies,
+              {
+                id: `cup-${Date.now()}`,
+                titleAr: 'بطل كأس الأندية (دور 16)',
+                titleEn: 'Champions Cup Winner',
+                seasonNumber: career.seasonNumber,
+                clubOrCountry: lang === 'ar' ? cupFix.playerTeamNameAr : cupFix.playerTeamNameEn,
+              },
+            ]
+          : career.trophies,
+      });
+      return;
+    }
     const next = applyMatchOutcome(career, { ...res, playedManually: true });
     persistCareer(next);
   };
@@ -142,8 +214,12 @@ export function FootballCareerView({
     });
   }, [browseSearch, browseTier]);
 
-  // LIVE 3D FIRST-PERSON MATCH MODE
+  // LIVE 3D FIRST-PERSON MATCH MODE (Regular Season or Knockout Cup!)
   if (career && playingMatch) {
+    const activeFixture =
+      playingCupMatch && cup
+        ? buildCupFixture(cup, career) ?? career.nextFixture
+        : career.nextFixture;
     return (
       <CareerPitch3D
         lang={lang}
@@ -152,20 +228,26 @@ export function FootballCareerView({
         playerName={career.playerName}
         playerPosition={career.position}
         playerOverall={career.overall}
-        fixture={career.nextFixture}
+        fixture={activeFixture}
         careerGoalsBefore={career.goals}
         isReferee={refereeMode}
+        isGoalkeeper={!refereeMode && (gkMode || career.position === 'GK')}
         onFinish={(res) => {
           if (refereeMode) {
             setPlayingMatch(false);
+            setPlayingCupMatch(false);
             setRefereeMode(false);
+            setGkMode(false);
             return;
           }
+          setGkMode(false);
           handleLiveMatchFinish(res);
         }}
         onAbortToHub={() => {
           setPlayingMatch(false);
+          setPlayingCupMatch(false);
           setRefereeMode(false);
+          setGkMode(false);
         }}
       />
     );
@@ -623,6 +705,7 @@ export function FootballCareerView({
                 disabled={Boolean(career.pendingOffers)}
                 onClick={() => {
                   setRefereeMode(false);
+                  setGkMode(false);
                   setPlayingMatch(true);
                 }}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer whitespace-nowrap"
@@ -634,7 +717,21 @@ export function FootballCareerView({
                 type="button"
                 disabled={Boolean(career.pendingOffers)}
                 onClick={() => {
+                  setRefereeMode(false);
+                  setGkMode(true);
+                  setPlayingMatch(true);
+                }}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-cyan-600 px-5 py-3 text-sm font-bold text-white hover:bg-cyan-500 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <Shield className="h-4 w-4" />
+                <span>{lang === 'ar' ? 'وضع حارس المرمى 🧤' : 'Goalkeeper Mode 🧤'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(career.pendingOffers)}
+                onClick={() => {
                   setRefereeMode(true);
+                  setGkMode(false);
                   setPlayingMatch(true);
                 }}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer whitespace-nowrap"
@@ -690,6 +787,7 @@ export function FootballCareerView({
           {(
             [
               ['squad', Users, lang === 'ar' ? 'تشكيلة الفريق (11)' : 'Squad (11)'],
+              ['cup', Trophy, lang === 'ar' ? 'البطولة (دور 16)' : 'Cup (R16)'],
               ['leagues', Globe2, lang === 'ar' ? `كل الدوريات (${WORLD_LEAGUES.length})` : `World Leagues (${WORLD_LEAGUES.length})`],
               ['history', History, lang === 'ar' ? 'السجل والانتقالات' : 'History & Transfers'],
             ] as Array<[HubTab, typeof Users, string]>
@@ -733,6 +831,23 @@ export function FootballCareerView({
               ))}
             </div>
           </div>
+        )}
+
+        {/* Tab: Knockout Cup Tournament (R16 -> QF -> SF -> Final) */}
+        {activeTab === 'cup' && (
+          <CareerTournamentTab
+            lang={lang}
+            career={career}
+            cup={cup}
+            onStartCup={handleStartCup}
+            onPlayCupMatch={() => {
+              if (!cup || cup.status !== 'active') return;
+              setRefereeMode(false);
+              setPlayingCupMatch(true);
+              setPlayingMatch(true);
+            }}
+            onSkipCupMatch={handleSkipCupMatch}
+          />
         )}
 
         {/* Tab: All World Leagues */}

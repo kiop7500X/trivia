@@ -119,4 +119,4 @@ export type ShooterWeaponId =
   | 'hyper_nova'
   | 'void_ruler';
 
-export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'KRILLION' | 'SHOOTER' | 'FOOTBALL_DRAFT' | 'FOOTBALL_CAREER' | 'PARKOUR' | 'HORROR' | 'CHESS' | 'SUPERMARKET' | 'CITY' | 'CARD_WAR' | 'FIGHTER';
+export type AppView = 'HOME' | 'SETUP' | 'PLAYING' | 'RESULTS' | 'REVIEW' | 'RECORDS' | 'MINIGAMES' | 'GROUP_GAMES' | 'KRILLION' | 'SHOOTER' | 'FOOTBALL_DRAFT' | 'FOOTBALL_CAREER' | 'PARKOUR' | 'HORROR' | 'CHESS' | 'SUPERMARKET' | 'CITY' | 'CARD_WAR' | 'FIGHTER' | 'HEAD_SOCCER';
