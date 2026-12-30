@@ -7,6 +7,7 @@ import { MafiaGame } from './MafiaGame';
 
 interface GroupGamesViewProps {
   lang: Language;
+  initialGame?: null | 'huroof' | 'mafia';
   soundEnabled: boolean;
   onToggleSound: () => void;
   onBackHome: () => void;
@@ -14,12 +15,21 @@ interface GroupGamesViewProps {
 
 export function GroupGamesView({
   lang,
+  initialGame = null,
   soundEnabled,
   onToggleSound,
   onBackHome,
 }: GroupGamesViewProps) {
   const isAr = lang === 'ar';
-  const [activeGroupGame, setActiveGroupGame] = useState<null | 'huroof' | 'mafia'>(null);
+  const [activeGroupGame, setActiveGroupGame] = useState<null | 'huroof' | 'mafia'>(initialGame);
+
+  const handleBackFromGame = () => {
+    if (initialGame) {
+      onBackHome();
+    } else {
+      setActiveGroupGame(null);
+    }
+  };
 
   if (activeGroupGame === 'huroof') {
     return (
@@ -27,7 +37,7 @@ export function GroupGamesView({
         lang={lang}
         soundEnabled={soundEnabled}
         onToggleSound={onToggleSound}
-        onBack={() => setActiveGroupGame(null)}
+        onBack={handleBackFromGame}
       />
     );
   }
@@ -38,7 +48,7 @@ export function GroupGamesView({
         lang={lang}
         soundEnabled={soundEnabled}
         onToggleSound={onToggleSound}
-        onBack={() => setActiveGroupGame(null)}
+        onBack={handleBackFromGame}
       />
     );
   }

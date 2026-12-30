@@ -232,19 +232,90 @@ export function buildWeaponViewModel(spec: WeaponSpec, isWorldProp = false): Bui
     muzzlePoint.position.set(0, 0.02, tipZ - 0.03);
   }
 
-  // Muzzle flash star mesh
+  // Realistic tactical gloved hands & forearm gripping the first-person weapon
+  if (!isWorldProp) {
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0xc29572,
+      roughness: 0.72,
+      metalness: 0.02,
+    });
+    const gloveMat = new THREE.MeshStandardMaterial({
+      color: 0x3b3d35,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const knuckleMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1f1c,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    const sleeveMat = new THREE.MeshStandardMaterial({
+      color: 0x454a3d,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+
+    // Support (left) gloved hand & forearm gripping the forward handguard
+    const leftArm = new THREE.Group();
+    const lForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 0.42, 10), skinMat);
+    lForearm.rotation.z = -0.35;
+    lForearm.rotation.x = Math.PI / 2 - 0.16;
+    lForearm.position.set(-0.18, -0.14, 0.04);
+    const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.06, 0.18, 10), sleeveMat);
+    lSleeve.rotation.z = -0.35;
+    lSleeve.rotation.x = Math.PI / 2 - 0.16;
+    lSleeve.position.set(-0.24, -0.17, 0.22);
+    const lGlove = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.078, 0.105), gloveMat);
+    lGlove.position.set(-0.045, -0.045, isSidearm ? -0.06 : -0.26);
+    lGlove.rotation.set(0.1, 0.25, -0.32);
+    const lKnuckles = new THREE.Mesh(new THREE.BoxGeometry(0.086, 0.024, 0.03), knuckleMat);
+    lKnuckles.position.set(-0.055, -0.022, isSidearm ? -0.095 : -0.295);
+    lKnuckles.rotation.set(0.1, 0.25, -0.32);
+    const lThumb = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.06, 0.032), gloveMat);
+    lThumb.position.set(-0.048, 0.015, isSidearm ? -0.05 : -0.24);
+    lThumb.rotation.x = 0.55;
+    leftArm.add(lForearm, lSleeve, lGlove, lKnuckles, lThumb);
+
+    // Firing (right) gloved hand gripping the rear pistol grip
+    const rightHand = new THREE.Group();
+    const rGlove = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.09, 0.086), gloveMat);
+    rGlove.position.set(0.028, -0.088, isSidearm ? 0.068 : 0.105);
+    rGlove.rotation.x = 0.25;
+    const rForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.28, 10), sleeveMat);
+    rForearm.rotation.x = Math.PI / 2 - 0.12;
+    rForearm.position.set(0.075, -0.13, isSidearm ? 0.2 : 0.24);
+    rightHand.add(rGlove, rForearm);
+
+    group.add(leftArm, rightHand);
+  }
+
+  // Multi-plane starburst muzzle flash mesh for fiery realistic gunfire
   const flashMat = new THREE.MeshBasicMaterial({
-    color: 0xffd166,
+    color: 0xffd66b,
     transparent: true,
     opacity: 0,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
   });
   const muzzleFlash = new THREE.Mesh(
-    new THREE.OctahedronGeometry(isWorldProp ? 0.16 : 0.095, 0),
+    new THREE.OctahedronGeometry(isWorldProp ? 0.24 : 0.14, 0),
     flashMat
   );
   muzzleFlash.position.copy(muzzlePoint.position);
-  muzzleFlash.scale.set(0.85, 0.85, 2.2);
+  muzzleFlash.scale.set(1.05, 1.05, 2.8);
+
+  const flareSpikeA = new THREE.Mesh(
+    new THREE.PlaneGeometry(isWorldProp ? 0.72 : 0.38, isWorldProp ? 0.16 : 0.085),
+    flashMat
+  );
+  flareSpikeA.position.set(0, 0, -0.06);
+  const flareSpikeB = new THREE.Mesh(
+    new THREE.PlaneGeometry(isWorldProp ? 0.16 : 0.085, isWorldProp ? 0.72 : 0.38),
+    flashMat
+  );
+  flareSpikeB.position.set(0, 0, -0.06);
+  muzzleFlash.add(flareSpikeA, flareSpikeB);
 
   group.add(muzzlePoint, muzzleFlash);
   if (!isWorldProp) {

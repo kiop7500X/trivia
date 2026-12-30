@@ -108,9 +108,30 @@ interface NpcEntity {
 }
 
 interface Tracer {
-  line: THREE.Line;
+  mesh: THREE.Mesh;
   life: number;
   maxLife: number;
+}
+
+interface SparkParticle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+}
+
+interface PuffParticle {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  growSpeed: number;
+}
+
+interface ShellCasing {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  spin: THREE.Vector3;
+  life: number;
 }
 
 interface KillFeedItem {
@@ -362,17 +383,83 @@ function ArenaShooterView({
 
     const mapTheme = SHOOTER_MAP_BY_ID[selectedMapId];
 
-    // Themed sky dome
+    // Themed sky dome with hazy sunlit gradient + glowing Sun orb + drifting clouds
+    const useCourtyardSky = selectedMapId === 'city_plaza';
     const skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(280, 24, 16),
       new THREE.MeshBasicMaterial({
-        map: selectedMapId === 'desert_canyon' ? textures.skyMap : undefined,
-        color: selectedMapId === 'desert_canyon' ? 0xffffff : mapTheme.skyHex,
+        map:
+          selectedMapId === 'desert_canyon'
+            ? textures.skyMap
+            : useCourtyardSky
+              ? textures.courtyardSkyMap
+              : undefined,
+        color:
+          selectedMapId === 'desert_canyon' || useCourtyardSky
+            ? 0xffffff
+            : mapTheme.skyHex,
         side: THREE.BackSide,
         fog: false,
       })
     );
     scene.add(skyDome);
+
+    // Sun orb & soft atmospheric halo + drifting translucent clouds (non-night maps)
+    const cloudGroups: Array<{ group: THREE.Group; speed: number }> = [];
+    if (!mapTheme.isNight) {
+      const sunOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(11, 20, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfff7e0, fog: false })
+      );
+      sunOrb.position.set(112, 118, 72);
+      scene.add(sunOrb);
+
+      const sunHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(26, 20, 16),
+        new THREE.MeshBasicMaterial({
+          color: 0xffe4b3,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          fog: false,
+        })
+      );
+      sunHalo.position.copy(sunOrb.position);
+      scene.add(sunHalo);
+
+      const cloudMat = new THREE.MeshBasicMaterial({
+        color: 0xf4f0e8,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        fog: false,
+      });
+      const cloudSpots: Array<[number, number, number, number, number]> = [
+        [-70, 96, -85, 1.35, 1.4],
+        [48, 102, -72, 1.5, 1.1],
+        [92, 92, 48, 1.2, 1.6],
+        [-38, 88, 92, 1.45, 0.9],
+        [18, 112, 8, 1.6, 1.25],
+      ];
+      for (const [cx, cy, cz, sc, spd] of cloudSpots) {
+        const cg = new THREE.Group();
+        cg.position.set(cx, cy, cz);
+        const puffPositions: Array<[number, number, number, number]> = [
+          [0, 0, 0, 11],
+          [-10, -2, 2, 8.5],
+          [11, -1.5, -1, 9],
+          [4, 3.5, 1, 7.5],
+        ];
+        for (const [px, py, pz, pr] of puffPositions) {
+          const pm = new THREE.Mesh(new THREE.SphereGeometry(pr * sc, 10, 8), cloudMat);
+          pm.scale.set(1.45, 0.48, 1.05);
+          pm.position.set(px * sc, py * sc, pz * sc);
+          cg.add(pm);
+        }
+        scene.add(cg);
+        cloudGroups.push({ group: cg, speed: spd });
+      }
+    }
 
     // Richer Golden-Hour Daylight Rig + Muzzle Light + Drifting Dust Motes
     const hemi = new THREE.HemisphereLight(0x9ec5f0, 0x5c4330, 0.92);
@@ -398,18 +485,18 @@ function ArenaShooterView({
     scene.add(rim);
 
     // Dynamic muzzle flash point light so shooting illuminates nearby walls & weapon
-    const muzzleLight = new THREE.PointLight(0xffb703, 0, 14, 2);
+    const muzzleLight = new THREE.PointLight(0xffb703, 0, 18, 1.8);
     muzzleLight.position.set(0.25, -0.1, -0.9);
     camera.add(muzzleLight);
 
     // Ambient sunlit floating canyon dust motes for atmosphere
-    const dustCount = isSoftwareGl ? 60 : 180;
+    const dustCount = isSoftwareGl ? 60 : 210;
     const dustPos = new Float32Array(dustCount * 3);
     for (let i = 0; i < dustCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.random() * 56;
       dustPos[i * 3] = Math.cos(a) * r;
-      dustPos[i * 3 + 1] = 1.5 + Math.random() * 11;
+      dustPos[i * 3 + 1] = 1.5 + Math.random() * 13;
       dustPos[i * 3 + 2] = Math.sin(a) * r;
     }
     const dustGeo = new THREE.BufferGeometry();
@@ -429,7 +516,12 @@ function ArenaShooterView({
     // Materials tinted per selected map theme with vertexColors enabled for elevation shading
     const outerGroundMat = new THREE.MeshStandardMaterial({
       color: mapTheme.outerTint,
-      map: selectedMapId === 'desert_canyon' ? textures.outerSandMap : undefined,
+      map:
+        selectedMapId === 'desert_canyon'
+          ? textures.outerSandMap
+          : useCourtyardSky
+            ? textures.industrialConcreteMap
+            : undefined,
       roughness: selectedMapId === 'ice_citadel' ? 0.55 : 0.94,
       metalness: selectedMapId === 'cyber_neon' ? 0.22 : 0.02,
       vertexColors: true,
@@ -440,15 +532,20 @@ function ArenaShooterView({
 
     const courtyardMat = new THREE.MeshStandardMaterial({
       color: mapTheme.groundTint,
-      map: selectedMapId === 'desert_canyon' ? textures.groundMap : undefined,
+      map:
+        selectedMapId === 'desert_canyon' || useCourtyardSky
+          ? textures.groundMap
+          : undefined,
+      bumpMap: useCourtyardSky ? textures.concreteBumpMap : undefined,
+      bumpScale: useCourtyardSky ? 0.04 : 0,
       roughness: selectedMapId === 'ice_citadel' ? 0.42 : 0.88,
       metalness: selectedMapId === 'cyber_neon' ? 0.25 : 0.04,
       vertexColors: true,
     });
     const concreteWallMat = new THREE.MeshStandardMaterial({
-      map: textures.concreteWallMap,
+      map: useCourtyardSky ? textures.industrialConcreteMap : textures.concreteWallMap,
       bumpMap: textures.concreteBumpMap,
-      bumpScale: 0.08,
+      bumpScale: 0.1,
       roughness: 0.88,
       metalness: 0.06,
     });
@@ -836,7 +933,10 @@ function ArenaShooterView({
       const bgy = terrainHeightAt(bx, bz);
       const bMat = new THREE.MeshStandardMaterial({
         color: mapTheme.buildingPalette[idx % mapTheme.buildingPalette.length],
-        roughness: selectedMapId === 'ice_citadel' ? 0.28 : mapTheme.isNight ? 0.45 : 0.78,
+        map: useCourtyardSky ? textures.industrialConcreteMap : undefined,
+        bumpMap: useCourtyardSky ? textures.concreteBumpMap : undefined,
+        bumpScale: useCourtyardSky ? 0.09 : 0,
+        roughness: selectedMapId === 'ice_citadel' ? 0.28 : mapTheme.isNight ? 0.45 : 0.84,
         metalness: selectedMapId === 'ice_citadel' ? 0.25 : mapTheme.isNight ? 0.35 : 0.06,
         transparent: selectedMapId === 'ice_citadel',
         opacity: selectedMapId === 'ice_citadel' ? 0.92 : 1,
@@ -849,6 +949,58 @@ function ArenaShooterView({
       scene.add(bMesh);
       occluders.push(bMesh);
 
+      // Concrete upper balcony ledges & dark window recesses on the industrial courtyard map
+      if (useCourtyardSky) {
+        const ledgeY = bgy + Math.min(bh - 2.6, 5.4);
+        const balcony = new THREE.Mesh(
+          new THREE.BoxGeometry(bw + 1.4, 0.42, bd + 1.4),
+          concreteWallMat
+        );
+        balcony.position.set(bx, ledgeY, bz);
+        balcony.rotation.y = rotY;
+        balcony.castShadow = !isSoftwareGl;
+        balcony.receiveShadow = true;
+        scene.add(balcony);
+
+        const rail = new THREE.Mesh(
+          new THREE.BoxGeometry(bw + 1.45, 0.95, 0.22),
+          concreteWallMat
+        );
+        rail.position.set(
+          bx + Math.sin(rotY) * (bd * 0.5 + 0.6),
+          ledgeY + 0.68,
+          bz + Math.cos(rotY) * (bd * 0.5 + 0.6)
+        );
+        rail.rotation.y = rotY;
+        rail.castShadow = !isSoftwareGl;
+        scene.add(rail);
+
+        const roofTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(bw + 0.5, 0.55, bd + 0.5),
+          darkSteelMat
+        );
+        roofTrim.position.set(bx, bgy + bh - 0.1, bz);
+        roofTrim.rotation.y = rotY;
+        scene.add(roofTrim);
+
+        // Dark recessed doorway/window strips for realistic depth
+        const winMat = new THREE.MeshStandardMaterial({
+          color: 0x1e2022,
+          roughness: 0.35,
+          metalness: 0.4,
+        });
+        for (const rowY of [2.4, ledgeY + 1.85]) {
+          if (rowY > bgy + bh - 1.2) continue;
+          const winBand = new THREE.Mesh(
+            new THREE.BoxGeometry(bw * 0.68, 1.45, bd + 0.14),
+            winMat
+          );
+          winBand.position.set(bx, rowY, bz);
+          winBand.rotation.y = rotY;
+          scene.add(winBand);
+        }
+      }
+
       if (mapTheme.isNight) {
         const neonBand = new THREE.Mesh(
           new THREE.BoxGeometry(bw + 0.25, 0.32, bd + 0.25),
@@ -859,6 +1011,97 @@ function ArenaShooterView({
         scene.add(neonBand);
       }
     });
+
+    // Overhead Steel Catwalk Bridge, Heavy Industrial Pipes & Wooden Pallets (Cover Image Vibe!)
+    if (useCourtyardSky) {
+      const pipeMat = new THREE.MeshStandardMaterial({
+        color: 0x5c5852,
+        roughness: 0.44,
+        metalness: 0.72,
+      });
+      // Elevated catwalk spanning across the north courtyard
+      const bridgeY = 9.4;
+      const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(36, 0.36, 2.8), darkSteelMat);
+      bridgeDeck.position.set(0, bridgeY, -24);
+      bridgeDeck.castShadow = !isSoftwareGl;
+      bridgeDeck.receiveShadow = true;
+      scene.add(bridgeDeck);
+      for (const rz of [-25.3, -22.7]) {
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(36, 0.1, 0.1), darkSteelMat);
+        topRail.position.set(0, bridgeY + 1.05, rz);
+        const midRail = new THREE.Mesh(new THREE.BoxGeometry(36, 0.08, 0.08), darkSteelMat);
+        midRail.position.set(0, bridgeY + 0.55, rz);
+        scene.add(topRail, midRail);
+        for (let px = -16; px <= 16; px += 4) {
+          const stanchion = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.1, 0.1), darkSteelMat);
+          stanchion.position.set(px, bridgeY + 0.55, rz);
+          scene.add(stanchion);
+        }
+      }
+      // Twin overhead steel pipes connecting east-west industrial walls
+      for (const [py, pz, pr] of [
+        [8.4, 24, 0.42],
+        [7.2, 24.4, 0.34],
+        [7.8, -14, 0.36],
+      ] as Array<[number, number, number]>) {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr, 56, 12), pipeMat);
+        pipe.rotation.z = Math.PI / 2;
+        pipe.position.set(0, py, pz);
+        pipe.castShadow = !isSoftwareGl;
+        scene.add(pipe);
+        for (let fx = -20; fx <= 20; fx += 10) {
+          const flange = new THREE.Mesh(
+            new THREE.CylinderGeometry(pr * 1.28, pr * 1.28, 0.28, 12),
+            darkSteelMat
+          );
+          flange.rotation.z = Math.PI / 2;
+          flange.position.set(fx, py, pz);
+          scene.add(flange);
+        }
+      }
+      // Tactical Concrete Jersey Barriers & Wooden Shipping Pallets near firing lanes
+      const barrierSpots: Array<[number, number, number]> = [
+        [-6, 18, 0.12],
+        [6, 18, -0.14],
+        [-11, -18, -0.2],
+        [11, -18, 0.2],
+      ];
+      for (const [bx, bz, brot] of barrierSpots) {
+        const bgy = terrainHeightAt(bx, bz);
+        const barrier = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.25, 0.9), concreteWallMat);
+        barrier.position.set(bx, bgy + 0.62, bz);
+        barrier.rotation.y = brot;
+        barrier.castShadow = !isSoftwareGl;
+        barrier.receiveShadow = true;
+        scene.add(barrier);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 0.6), concreteWallMat);
+        cap.position.set(bx, bgy + 1.32, bz);
+        cap.rotation.y = brot;
+        scene.add(cap);
+        occluders.push(barrier);
+      }
+      const palletSpots: Array<[number, number]> = [
+        [-13, 14],
+        [13, 14],
+        [-13, -6],
+        [13, -6],
+      ];
+      for (const [px, pz] of palletSpots) {
+        const pgy = terrainHeightAt(px, pz);
+        const pallet = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 1.8), crateMat);
+        pallet.position.set(px, pgy + 0.11, pz);
+        pallet.castShadow = !isSoftwareGl;
+        pallet.receiveShadow = true;
+        scene.add(pallet);
+        const topBox = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 1.1), crateMat);
+        topBox.position.set(px + 0.22, pgy + 0.69, pz - 0.12);
+        topBox.rotation.y = 0.22;
+        topBox.castShadow = !isSoftwareGl;
+        topBox.receiveShadow = true;
+        scene.add(topBox);
+        occluders.push(topBox);
+      }
+    }
 
     // Pine trees on Forest Fortress map & Ice Crystals on Ice Citadel
     if (selectedMapId === 'forest_fortress') {
@@ -1083,16 +1326,99 @@ function ArenaShooterView({
     }
 
     const tracers: Tracer[] = [];
+    const tracerGeoShared = new THREE.CylinderGeometry(0.032, 0.055, 1, 6);
+    tracerGeoShared.rotateX(Math.PI / 2);
+    const _tracerDir = new THREE.Vector3();
     const spawnTracer = (from: THREE.Vector3, to: THREE.Vector3, colorHex: number) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([from.clone(), to.clone()]);
-      const mat = new THREE.LineBasicMaterial({
+      const dist = Math.max(0.5, from.distanceTo(to));
+      const mat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
-      const line = new THREE.Line(geo, mat);
-      scene.add(line);
-      tracers.push({ line, life: 0.085, maxLife: 0.085 });
+      const mesh = new THREE.Mesh(tracerGeoShared, mat);
+      _tracerDir.copy(from).add(to).multiplyScalar(0.5);
+      mesh.position.copy(_tracerDir);
+      mesh.scale.set(1, 1, Math.min(dist, 28));
+      mesh.lookAt(to);
+      scene.add(mesh);
+      tracers.push({ mesh, life: 0.095, maxLife: 0.095 });
+    };
+
+    // Fiery Impact Sparks, Concrete Dust Puffs & Brass Shell Casings
+    const sparks: SparkParticle[] = [];
+    const sparkGeoShared = new THREE.BoxGeometry(0.045, 0.045, 0.28);
+    const spawnSparks = (pos: THREE.Vector3, colorHex = 0xffc44d, count = 6) => {
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xfff3b0 : colorHex,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const mesh = new THREE.Mesh(sparkGeoShared, mat);
+        mesh.position.copy(pos);
+        const vel = new THREE.Vector3(
+          (Math.random() - 0.5) * 11,
+          2.2 + Math.random() * 6.5,
+          (Math.random() - 0.5) * 11
+        );
+        mesh.lookAt(pos.x + vel.x, pos.y + vel.y, pos.z + vel.z);
+        scene.add(mesh);
+        sparks.push({ mesh, vel, life: 0.22 + Math.random() * 0.16, maxLife: 0.38 });
+      }
+    };
+
+    const puffs: PuffParticle[] = [];
+    const puffGeoShared = new THREE.SphereGeometry(0.24, 7, 6);
+    const spawnDustPuff = (pos: THREE.Vector3, colorHex = 0xd6cab6) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(puffGeoShared, mat);
+      mesh.position.copy(pos);
+      scene.add(mesh);
+      puffs.push({ mesh, life: 0.38, maxLife: 0.38, growSpeed: 2.6 });
+    };
+
+    const shells: ShellCasing[] = [];
+    const shellGeoShared = new THREE.CylinderGeometry(0.011, 0.011, 0.055, 6);
+    shellGeoShared.rotateZ(Math.PI / 2);
+    const shellMatShared = new THREE.MeshStandardMaterial({
+      color: 0xd4a438,
+      metalness: 0.88,
+      roughness: 0.26,
+    });
+    const ejectShellCasing = () => {
+      if (shells.length > 22) {
+        const old = shells.shift()!;
+        scene.remove(old.mesh);
+      }
+      const mesh = new THREE.Mesh(shellGeoShared, shellMatShared);
+      _right.set(1, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+      _forward.set(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+      mesh.position
+        .copy(camera.position)
+        .addScaledVector(_forward, 0.55)
+        .addScaledVector(_right, 0.26);
+      mesh.position.y -= 0.12;
+      const vel = new THREE.Vector3()
+        .addScaledVector(_right, 2.2 + Math.random() * 1.1)
+        .addScaledVector(_forward, 0.4 + Math.random() * 0.6);
+      vel.y = 1.9 + Math.random() * 1.0;
+      const spin = new THREE.Vector3(
+        (Math.random() - 0.5) * 24,
+        (Math.random() - 0.5) * 24,
+        (Math.random() - 0.5) * 24
+      );
+      scene.add(mesh);
+      shells.push({ mesh, vel, spin, life: 1.15 });
     };
 
     // Hardcore-only 3D Medkit Pickup (+10 HP, spawns randomly every 10 seconds!)
@@ -1624,7 +1950,8 @@ function ArenaShooterView({
       syncActiveAmmoUI();
       fireTimer = spec.fireRateMs / 1000;
       weaponKick = Math.min(0.26, weaponKick + spec.recoilKick);
-      muzzleTimer = 0.055;
+      muzzleTimer = 0.068;
+      ejectShellCasing();
       pitch = THREE.MathUtils.clamp(pitch + spec.camRecoil * (adsActive ? 0.5 : 1), -1.45, 1.45);
       yaw += (Math.random() - 0.5) * spec.camRecoil * 0.42;
       if (soundRef.current) playGunshot(spec.archetype, 1, Boolean(spec.hasSuppressor));
@@ -1677,6 +2004,7 @@ function ArenaShooterView({
           npc.hp -= dmg;
           npc.hitFlashTimer = 0.14;
           spawnTracer(_origin, h.point, tracerColor);
+          spawnSparks(h.point, 0xff6b35, isHead ? 9 : 5);
 
           const ratio = Math.max(0, npc.hp / npc.maxHp);
           npc.model.hpBarFill.scale.x = Math.max(0.01, ratio);
@@ -1748,6 +2076,10 @@ function ArenaShooterView({
 
         if (!hitNpc) {
           spawnTracer(_origin, endPoint, tracerColor);
+          if (wallHits.length > 0) {
+            spawnSparks(wallHits[0].point, 0xffb703, 5);
+            spawnDustPuff(wallHits[0].point, 0xd8cbb6);
+          }
         }
       }
 
@@ -1804,11 +2136,26 @@ function ArenaShooterView({
     const clearAllTracers = () => {
       for (let i = tracers.length - 1; i >= 0; i--) {
         const tr = tracers[i];
-        scene.remove(tr.line);
-        tr.line.geometry.dispose();
-        (tr.line.material as THREE.LineBasicMaterial).dispose();
+        scene.remove(tr.mesh);
+        (tr.mesh.material as THREE.MeshBasicMaterial).dispose();
       }
       tracers.length = 0;
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        scene.remove(sp.mesh);
+        (sp.mesh.material as THREE.MeshBasicMaterial).dispose();
+      }
+      sparks.length = 0;
+      for (let i = puffs.length - 1; i >= 0; i--) {
+        const pf = puffs[i];
+        scene.remove(pf.mesh);
+        (pf.mesh.material as THREE.MeshBasicMaterial).dispose();
+      }
+      puffs.length = 0;
+      for (let i = shells.length - 1; i >= 0; i--) {
+        scene.remove(shells[i].mesh);
+      }
+      shells.length = 0;
     };
 
     const resetSession = (chosenMode: ShooterMode) => {
@@ -2349,16 +2696,20 @@ function ArenaShooterView({
 
         if (muzzleTimer > 0) {
           muzzleTimer -= dt;
-          (vm.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0.92;
-          vm.muzzleFlash.rotation.z += dt * 45;
-          muzzleLight.intensity = 4.2;
+          (vm.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0.96;
+          vm.muzzleFlash.rotation.z += dt * 52;
+          muzzleLight.intensity = 6.5;
         } else {
           (vm.muzzleFlash.material as THREE.MeshBasicMaterial).opacity = 0;
           muzzleLight.intensity = THREE.MathUtils.damp(muzzleLight.intensity, 0, 22, dt);
         }
 
-        // Subtle drifting canyon dust motes
+        // Subtle drifting canyon dust motes & clouds
         dustPoints.rotation.y += dt * 0.015;
+        for (const cl of cloudGroups) {
+          cl.group.position.x += cl.speed * dt;
+          if (cl.group.position.x > 135) cl.group.position.x = -135;
+        }
 
         // Frag grenade cooldown update
         if (grenadeCooldownTimer > 0) {
@@ -2639,6 +2990,7 @@ function ArenaShooterView({
                 _targetPos.z + (Math.random() - 0.5) * missSpread
               );
               spawnTracer(_npcEye, _shotTarget, tracerColor);
+              spawnSparks(_shotTarget, tracerColor, 3);
 
               const arch = npc.weapon.archetype;
               const baseDmg =
@@ -2766,13 +3118,52 @@ function ArenaShooterView({
       for (let i = tracers.length - 1; i >= 0; i--) {
         const tr = tracers[i];
         tr.life -= dt;
-        const mat = tr.line.material as THREE.LineBasicMaterial;
+        const mat = tr.mesh.material as THREE.MeshBasicMaterial;
         mat.opacity = Math.max(0, tr.life / tr.maxLife);
         if (tr.life <= 0) {
-          scene.remove(tr.line);
-          tr.line.geometry.dispose();
+          scene.remove(tr.mesh);
           mat.dispose();
           tracers.splice(i, 1);
+        }
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.life -= dt;
+        sp.vel.y -= 18 * dt;
+        sp.mesh.position.addScaledVector(sp.vel, dt);
+        const mat = sp.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.max(0, sp.life / sp.maxLife);
+        if (sp.life <= 0) {
+          scene.remove(sp.mesh);
+          mat.dispose();
+          sparks.splice(i, 1);
+        }
+      }
+      for (let i = puffs.length - 1; i >= 0; i--) {
+        const pf = puffs[i];
+        pf.life -= dt;
+        const s = 1 + (1 - pf.life / pf.maxLife) * pf.growSpeed;
+        pf.mesh.scale.setScalar(s);
+        pf.mesh.position.y += dt * 0.9;
+        const mat = pf.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.max(0, (pf.life / pf.maxLife) * 0.42);
+        if (pf.life <= 0) {
+          scene.remove(pf.mesh);
+          mat.dispose();
+          puffs.splice(i, 1);
+        }
+      }
+      for (let i = shells.length - 1; i >= 0; i--) {
+        const sh = shells[i];
+        sh.life -= dt;
+        sh.vel.y -= GRAVITY * 0.72 * dt;
+        sh.mesh.position.addScaledVector(sh.vel, dt);
+        sh.mesh.rotation.x += sh.spin.x * dt;
+        sh.mesh.rotation.y += sh.spin.y * dt;
+        sh.mesh.rotation.z += sh.spin.z * dt;
+        if (sh.life <= 0) {
+          scene.remove(sh.mesh);
+          shells.splice(i, 1);
         }
       }
 

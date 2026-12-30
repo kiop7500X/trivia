@@ -17,6 +17,8 @@ export interface ArenaTextures {
   sandbagMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   skyMap: THREE.CanvasTexture;
+  courtyardSkyMap: THREE.CanvasTexture;
+  industrialConcreteMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -410,6 +412,70 @@ export function createArenaTextures(maxAnisotropy: number): ArenaTextures {
   const skyMap = new THREE.CanvasTexture(skyCanvas);
   skyMap.colorSpace = THREE.SRGBColorSpace;
 
+  // 12. Bright hazy sunlit industrial courtyard sky gradient
+  const cSkyCanvas = document.createElement('canvas');
+  cSkyCanvas.width = 64;
+  cSkyCanvas.height = 512;
+  const cskCtx = cSkyCanvas.getContext('2d')!;
+  const cskGrad = cskCtx.createLinearGradient(0, 0, 0, 512);
+  cskGrad.addColorStop(0.0, '#6a96bd');
+  cskGrad.addColorStop(0.24, '#9eb7cc');
+  cskGrad.addColorStop(0.44, '#d9d3c7');
+  cskGrad.addColorStop(0.51, '#ede3d1');
+  cskGrad.addColorStop(0.57, '#c7b8a3');
+  cskGrad.addColorStop(1.0, '#786c5c');
+  cskCtx.fillStyle = cskGrad;
+  cskCtx.fillRect(0, 0, 64, 512);
+  const courtyardSkyMap = new THREE.CanvasTexture(cSkyCanvas);
+  courtyardSkyMap.colorSpace = THREE.SRGBColorSpace;
+
+  // 13. Sunlit raw architectural concrete slab texture (for industrial courtyard walls & floors)
+  const indCanvas = document.createElement('canvas');
+  indCanvas.width = 512;
+  indCanvas.height = 512;
+  const iCtx = indCanvas.getContext('2d')!;
+  iCtx.fillStyle = '#9c968c';
+  iCtx.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512; y += 128) {
+    for (let x = 0; x < 512; x += 128) {
+      const shade = Math.floor(rng() * 24) - 12;
+      iCtx.fillStyle = `rgb(${156 + shade}, ${150 + shade}, ${140 + shade})`;
+      iCtx.fillRect(x + 2, y + 2, 124, 124);
+      iCtx.strokeStyle = 'rgba(62,56,48,0.45)';
+      iCtx.lineWidth = 3;
+      iCtx.strokeRect(x + 1, y + 1, 126, 126);
+      const holes: Array<[number, number]> = [
+        [x + 18, y + 20],
+        [x + 110, y + 20],
+        [x + 18, y + 108],
+        [x + 110, y + 108],
+      ];
+      for (const [hx, hy] of holes) {
+        iCtx.fillStyle = 'rgba(42,38,32,0.58)';
+        iCtx.beginPath();
+        iCtx.arc(hx, hy, 3.2, 0, Math.PI * 2);
+        iCtx.fill();
+      }
+    }
+  }
+  // Vertical weather drips & subtle dust streaks
+  for (let i = 0; i < 38; i++) {
+    const sx = rng() * 512;
+    const sw = 4 + rng() * 16;
+    const sh = 70 + rng() * 260;
+    const grad = iCtx.createLinearGradient(sx, 0, sx, sh);
+    grad.addColorStop(0, 'rgba(68,62,54,0.24)');
+    grad.addColorStop(1, 'rgba(68,62,54,0)');
+    iCtx.fillStyle = grad;
+    iCtx.fillRect(sx, 0, sw, sh);
+  }
+  const indGrime = iCtx.createLinearGradient(0, 380, 0, 512);
+  indGrime.addColorStop(0, 'rgba(82,70,56,0)');
+  indGrime.addColorStop(1, 'rgba(82,70,56,0.34)');
+  iCtx.fillStyle = indGrime;
+  iCtx.fillRect(0, 380, 512, 132);
+  addSurfaceSpeckle(iCtx, 512, 512, 7500, 0.14, rng);
+
   const groundMap = finalizeTexture(groundCanvas, 20, 20, maxAnisotropy);
   const asphaltMap = finalizeTexture(asphaltCanvas, 1, 14, maxAnisotropy);
   const outerSandMap = finalizeTexture(sandCanvas, 28, 28, maxAnisotropy);
@@ -424,6 +490,7 @@ export function createArenaTextures(maxAnisotropy: number): ArenaTextures {
   const containerBlueMap = finalizeTexture(makeContainer('#223f58', 'rgba(8,18,28,0.44)', '#16293a'), 1, 1, maxAnisotropy);
   const containerOliveMap = finalizeTexture(makeContainer('#3e4a31', 'rgba(18,24,12,0.42)', '#28301f'), 1, 1, maxAnisotropy);
   const sandbagMap = finalizeTexture(sandbagCanvas, 2, 1, maxAnisotropy);
+  const industrialConcreteMap = finalizeTexture(indCanvas, 2, 2, maxAnisotropy);
 
   return {
     groundMap,
@@ -442,6 +509,8 @@ export function createArenaTextures(maxAnisotropy: number): ArenaTextures {
     sandbagMap,
     contactShadowMap,
     skyMap,
+    courtyardSkyMap,
+    industrialConcreteMap,
     dispose: () => {
       groundMap.dispose();
       asphaltMap.dispose();
@@ -459,6 +528,8 @@ export function createArenaTextures(maxAnisotropy: number): ArenaTextures {
       sandbagMap.dispose();
       contactShadowMap.dispose();
       skyMap.dispose();
+      courtyardSkyMap.dispose();
+      industrialConcreteMap.dispose();
     },
   };
 }

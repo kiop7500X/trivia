@@ -90,6 +90,8 @@ interface HudSnapshot {
     | 'set_piece_choice'
     | 'set_piece_aim'
     | 'set_piece_flight'
+    | 'ref_goal_decision'
+    | 'ref_foul_decision'
     | 'halftime'
     | 'red_card'
     | 'fulltime';
@@ -97,6 +99,12 @@ interface HudSnapshot {
     kind: 'penalty' | 'freekick';
     team: 'home' | 'away';
     takerName: string;
+  } | null;
+  refDecision: {
+    kind: 'goal' | 'foul';
+    team: 'home' | 'away';
+    foulKind?: 'penalty' | 'freekick';
+    label: string;
   } | null;
   celebrationStyle: CelebrationStyle;
   lastScorerLabel: string;
@@ -127,6 +135,7 @@ interface FieldActor {
   slideTimer: number;
   slideVx: number;
   slideVz: number;
+  slideHitDone: boolean;
   yellowCards: number;
   sentOff: boolean;
   kickTimer: number;
@@ -139,8 +148,8 @@ interface FieldActor {
   torso: THREE.Mesh;
 }
 
-const PITCH_W = 64;
-const PITCH_L = 100;
+const PITCH_W = 72;
+const PITCH_L = 108;
 const HALF_W = PITCH_W / 2;
 const HALF_L = PITCH_L / 2;
 const GOAL_HALF_W = 4.6;
@@ -406,17 +415,17 @@ function buildGoal(zPos: number, faceDir: number): THREE.Group {
 }
 
 const FORMATION_HOME: Array<{ role: FieldActor['role']; x: number; z: number; num: number }> = [
-  { role: 'GK', x: 0, z: 46, num: 1 },
-  { role: 'LB', x: -19, z: 32, num: 3 },
-  { role: 'CB', x: -7, z: 35, num: 4 },
-  { role: 'CB', x: 7, z: 35, num: 5 },
-  { role: 'RB', x: 19, z: 32, num: 2 },
-  { role: 'CM', x: -11, z: 18, num: 8 },
-  { role: 'CM', x: 11, z: 18, num: 6 },
-  { role: 'CAM', x: 0, z: 8, num: 10 },
-  { role: 'LW', x: -18, z: -2, num: 11 },
-  { role: 'ST', x: 0, z: -3, num: 9 },
-  { role: 'RW', x: 18, z: -2, num: 7 },
+  { role: 'GK', x: 0, z: 50, num: 1 },
+  { role: 'LB', x: -24, z: 34, num: 3 },
+  { role: 'CB', x: -10, z: 39, num: 4 },
+  { role: 'CB', x: 10, z: 39, num: 5 },
+  { role: 'RB', x: 24, z: 34, num: 2 },
+  { role: 'CM', x: -15, z: 20, num: 8 },
+  { role: 'CM', x: 15, z: 20, num: 6 },
+  { role: 'CAM', x: 0, z: 9, num: 10 },
+  { role: 'LW', x: -24, z: -5, num: 11 },
+  { role: 'ST', x: 0, z: -7, num: 9 },
+  { role: 'RW', x: 24, z: -5, num: 7 },
 ];
 
 export function CareerPitch3D({
@@ -451,6 +460,8 @@ export function CareerPitch3D({
     refAwardPenalty: (team: 'home' | 'away') => void;
     refAwardFreeKick: (team: 'home' | 'away') => void;
     refBookClosest: (isRed: boolean) => void;
+    refDecideGoal: (count: boolean) => void;
+    refDecideFoul: (callIt: boolean) => void;
     startSecondHalf: () => void;
     toggleCamera: () => void;
     celebrate: (style: CelebrationStyle) => void;
@@ -470,6 +481,8 @@ export function CareerPitch3D({
     refAwardPenalty: () => {},
     refAwardFreeKick: () => {},
     refBookClosest: () => {},
+    refDecideGoal: () => {},
+    refDecideFoul: () => {},
     startSecondHalf: () => {},
     toggleCamera: () => {},
     celebrate: () => {},
@@ -502,6 +515,7 @@ export function CareerPitch3D({
     cameraMode: 'fp',
     phase: 'kickoff',
     setPiece: null,
+    refDecision: null,
     celebrationStyle: 'siuuu',
     lastScorerLabel: '',
     cardBanner: null,
@@ -543,8 +557,8 @@ export function CareerPitch3D({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x6ea8e5);
-    scene.fog = new THREE.Fog(0x7fb4ea, 75, 220);
+    scene.background = new THREE.Color(0x5c9be0);
+    scene.fog = new THREE.Fog(0x9ec2ea, 95, 290);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -554,35 +568,87 @@ export function CareerPitch3D({
       72,
       (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight),
       0.1,
-      360
+      460
     );
 
-    // Warm sunlit key + cool sky/turf hemisphere fill + rim light
-    const hemi = new THREE.HemisphereLight(0xcbe6ff, 0x1d5d33, 0.95);
+    // Golden-hour shaded sunlight + cool sky/turf hemisphere fill + warm stadium rim
+    const hemi = new THREE.HemisphereLight(0xd9ecff, 0x164a28, 0.92);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff1d6, 1.55);
-    sun.position.set(38, 62, 26);
+    const sun = new THREE.DirectionalLight(0xffe6bd, 1.45);
+    sun.position.set(52, 68, 34);
     if (!isSoftwareGl) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
-      sun.shadow.camera.left = -56;
-      sun.shadow.camera.right = 56;
-      sun.shadow.camera.top = 64;
-      sun.shadow.camera.bottom = -64;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.camera.left = -74;
+      sun.shadow.camera.right = 74;
+      sun.shadow.camera.top = 78;
+      sun.shadow.camera.bottom = -78;
       sun.shadow.camera.near = 10;
-      sun.shadow.camera.far = 160;
+      sun.shadow.camera.far = 210;
       sun.shadow.bias = -0.0005;
-      sun.shadow.normalBias = 0.02;
+      sun.shadow.normalBias = 0.025;
     }
     scene.add(sun);
-    const rim = new THREE.DirectionalLight(0xbadcff, 0.45);
-    rim.position.set(-40, 28, -55);
+    const rim = new THREE.DirectionalLight(0xaad2ff, 0.55);
+    rim.position.set(-55, 34, -65);
     scene.add(rim);
+
+    // Shaded Sun orb partially veiled behind drifting translucent clouds
+    const sunGroup = new THREE.Group();
+    const sunOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(9, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false })
+    );
+    const sunHalo = new THREE.Mesh(
+      new THREE.CircleGeometry(22, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe29a,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    sunHalo.lookAt(0, 0, 0);
+    sunGroup.add(sunOrb, sunHalo);
+    sunGroup.position.set(95, 118, 62);
+    scene.add(sunGroup);
+
+    // Soft clouds covering/shading the sun & drifting across the sky
+    const cloudMat = new THREE.MeshBasicMaterial({
+      color: 0xeef5fc,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      fog: false,
+    });
+    const clouds: THREE.Group[] = [];
+    const buildCloud = (cx: number, cy: number, cz: number, sc: number) => {
+      const cg = new THREE.Group();
+      for (let i = 0; i < 4; i++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(6 + (i % 2) * 3, 12, 10), cloudMat);
+        puff.position.set((i - 1.5) * 6.5, (i % 2) * 1.4, (i % 3 - 1) * 2.5);
+        puff.scale.set(1.5, 0.58, 1.1);
+        cg.add(puff);
+      }
+      cg.position.set(cx, cy, cz);
+      cg.scale.setScalar(sc);
+      scene.add(cg);
+      clouds.push(cg);
+    };
+    // Cloud directly shading/veiling the sun!
+    buildCloud(80, 104, 52, 1.9);
+    buildCloud(94, 110, 62, 1.35);
+    buildCloud(-65, 92, -95, 1.6);
+    buildCloud(30, 98, -110, 1.4);
+    buildCloud(-90, 88, 25, 1.5);
+    buildCloud(105, 90, -35, 1.3);
 
     // Surrounding terrain apron
     const apron = new THREE.Mesh(
-      new THREE.PlaneGeometry(340, 340),
-      new THREE.MeshStandardMaterial({ color: 0x1a5f32, roughness: 0.95 })
+      new THREE.PlaneGeometry(460, 460),
+      new THREE.MeshStandardMaterial({ color: 0x164f2b, roughness: 0.96 })
     );
     apron.rotation.x = -Math.PI / 2;
     apron.position.y = -0.05;
@@ -593,90 +659,167 @@ export function CareerPitch3D({
     const pitchTex = createPitchTexture();
     pitchTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     const pitchMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(PITCH_W + 6, PITCH_L + 8),
+      new THREE.PlaneGeometry(PITCH_W + 10, PITCH_L + 12),
       new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.88, metalness: 0.02 })
     );
     pitchMesh.rotation.x = -Math.PI / 2;
     pitchMesh.receiveShadow = true;
     scene.add(pitchMesh);
 
-    // Goals (opponent goal at -HALF_L, own goal at +HALF_L)
-    scene.add(buildGoal(-HALF_L, 1));
-    scene.add(buildGoal(HALF_L, -1));
+    // Subtle stadium roof shadow band across the sunlit grass (feels super realistic!)
+    const shadeMat = new THREE.MeshBasicMaterial({
+      color: 0x051423,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    const eastShade = new THREE.Mesh(new THREE.PlaneGeometry(18, PITCH_L + 12), shadeMat);
+    eastShade.rotation.x = -Math.PI / 2;
+    eastShade.position.set(HALF_W - 4, 0.015, 0);
+    const northShade = new THREE.Mesh(new THREE.PlaneGeometry(PITCH_W + 10, 14), shadeMat);
+    northShade.rotation.x = -Math.PI / 2;
+    northShade.position.set(0, 0.014, -HALF_L + 3);
+    scene.add(eastShade, northShade);
 
-    // Advertising boards around pitch perimeter
-    const adMatA = new THREE.MeshStandardMaterial({ color: fixture.playerPrimary, roughness: 0.5 });
-    const adMatB = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
-    const boardSideGeo = new THREE.BoxGeometry(0.4, 1.0, PITCH_L + 10);
-    const boardEndGeo = new THREE.BoxGeometry(PITCH_W + 8, 1.0, 0.4);
+    // Goals (opponent goal at -HALF_L, own goal at +HALF_L)
+    const oppGoal = buildGoal(-HALF_L, 1);
+    const homeGoal = buildGoal(HALF_L, -1);
+    oppGoal.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = !isSoftwareGl; });
+    homeGoal.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.castShadow = !isSoftwareGl; });
+    scene.add(oppGoal, homeGoal);
+
+    // Glowing perimeter LED advertising boards
+    const adMatA = new THREE.MeshStandardMaterial({
+      color: fixture.playerPrimary,
+      emissive: new THREE.Color(fixture.playerPrimary),
+      emissiveIntensity: 0.35,
+      roughness: 0.45,
+    });
+    const adMatB = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: new THREE.Color(0x0ea5e9),
+      emissiveIntensity: 0.22,
+      roughness: 0.5,
+    });
+    const boardSideGeo = new THREE.BoxGeometry(0.45, 1.15, PITCH_L + 12);
+    const boardEndGeo = new THREE.BoxGeometry(PITCH_W + 10, 1.15, 0.45);
     const leftBoard = new THREE.Mesh(boardSideGeo, adMatA);
-    leftBoard.position.set(-HALF_W - 4.5, 0.5, 0);
+    leftBoard.position.set(-HALF_W - 5.5, 0.57, 0);
     const rightBoard = new THREE.Mesh(boardSideGeo, adMatA);
-    rightBoard.position.set(HALF_W + 4.5, 0.5, 0);
+    rightBoard.position.set(HALF_W + 5.5, 0.57, 0);
     const northBoard = new THREE.Mesh(boardEndGeo, adMatB);
-    northBoard.position.set(0, 0.5, -HALF_L - 5.5);
+    northBoard.position.set(0, 0.57, -HALF_L - 6.5);
     const southBoard = new THREE.Mesh(boardEndGeo, adMatB);
-    southBoard.position.set(0, 0.5, HALF_L + 5.5);
+    southBoard.position.set(0, 0.57, HALF_L + 6.5);
     scene.add(leftBoard, rightBoard, northBoard, southBoard);
+
+    // Team technical dugouts / benches along the left touchline
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.55 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.38, roughness: 0.1 });
+    [-12, 12].forEach((bz) => {
+      const shelter = new THREE.Group();
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.1, 8), glassMat);
+      back.position.set(-0.9, 1.05, 0);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 8.2), benchMat);
+      top.position.set(0, 2.15, 0);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.5, 7.2), benchMat);
+      seat.position.set(-0.4, 0.45, 0);
+      shelter.add(back, top, seat);
+      shelter.position.set(-HALF_W - 3.6, 0, bz);
+      scene.add(shelter);
+    });
 
     // Corner flags
     const flagPoleMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
     const flagClothMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.7, side: THREE.DoubleSide });
     [[-HALF_W, -HALF_L], [HALF_W, -HALF_L], [-HALF_W, HALF_L], [HALF_W, HALF_L]].forEach(([fx, fz]) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.5, 6), flagPoleMat);
-      pole.position.set(fx, 0.75, fz);
-      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.3), flagClothMat);
-      cloth.position.set(fx + 0.22, 1.32, fz);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.65, 6), flagPoleMat);
+      pole.position.set(fx, 0.82, fz);
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.32), flagClothMat);
+      cloth.position.set(fx + 0.25, 1.44, fz);
       scene.add(pole, cloth);
     });
 
-    // Stadium tiered stands + instanced crowd
-    const standMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    // Massive Multi-Tiered Stadium Grandstands + Roof Overhangs + Enclosed Corners!
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x263244, roughness: 0.88 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x172130, roughness: 0.42, metalness: 0.48 });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: fixture.playerSecondary,
+      emissive: new THREE.Color(fixture.playerPrimary),
+      emissiveIntensity: 0.12,
+      roughness: 0.5,
+    });
     const buildStand = (w: number, d: number, x: number, z: number, ry: number) => {
       const sg = new THREE.Group();
-      for (let tier = 0; tier < 3; tier++) {
-        const block = new THREE.Mesh(new THREE.BoxGeometry(w, 4.2 + tier * 2.5, d * 0.38), standMat);
-        block.position.set(0, 2.1 + tier * 2.2, tier * 3.8);
+      for (let tier = 0; tier < 4; tier++) {
+        const block = new THREE.Mesh(new THREE.BoxGeometry(w, 4.4 + tier * 2.7, d * 0.34), standMat);
+        block.position.set(0, 2.2 + tier * 2.35, tier * 4.4);
+        block.castShadow = !isSoftwareGl;
+        block.receiveShadow = true;
         sg.add(block);
+        // Bright fascia ribbon between tiers
+        const ribbon = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.38, 0.25), trimMat);
+        ribbon.position.set(0, 4.35 + tier * 3.7, tier * 4.4 - d * 0.17);
+        sg.add(ribbon);
       }
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 4, 0.8, 12),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.4 })
-      );
-      roof.position.set(0, 14.5, 5.5);
+      // Overhanging roof casting realistic stadium shade!
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 6, 1.1, 21), roofMat);
+      roof.position.set(0, 21.5, 6.2);
+      roof.castShadow = !isSoftwareGl;
       sg.add(roof);
       sg.position.set(x, 0, z);
       sg.rotation.y = ry;
       scene.add(sg);
     };
-    buildStand(PITCH_W + 24, 16, 0, -HALF_L - 12, Math.PI);
-    buildStand(PITCH_W + 24, 16, 0, HALF_L + 12, 0);
-    buildStand(PITCH_L + 22, 16, -HALF_W - 11, 0, -Math.PI / 2);
-    buildStand(PITCH_L + 22, 16, HALF_W + 11, 0, Math.PI / 2);
+    buildStand(PITCH_W + 26, 18, 0, -HALF_L - 14, Math.PI);
+    buildStand(PITCH_W + 26, 18, 0, HALF_L + 14, 0);
+    buildStand(PITCH_L + 26, 18, -HALF_W - 13, 0, -Math.PI / 2);
+    buildStand(PITCH_L + 26, 18, HALF_W + 13, 0, Math.PI / 2);
 
-    // Instanced crowd spectators colored with club palettes!
-    const crowdGeo = new THREE.BoxGeometry(0.65, 1.05, 0.55);
-    const crowdMat = new THREE.MeshStandardMaterial({ roughness: 0.82 });
-    const crowdCount = 460;
+    // 4 Corner enclosure blocks so stadium looks monumental & seamless
+    [
+      [-HALF_W - 18, -HALF_L - 19],
+      [HALF_W + 18, -HALF_L - 19],
+      [-HALF_W - 18, HALF_L + 19],
+      [HALF_W + 18, HALF_L + 19],
+    ].forEach(([cx, cz]) => {
+      const corner = new THREE.Mesh(new THREE.BoxGeometry(22, 21, 22), standMat);
+      corner.position.set(cx, 10.5, cz);
+      scene.add(corner);
+    });
+
+    // Dense Animated Instanced Crowd (1,400 fans filling all 4 grandstands!)
+    const crowdGeo = new THREE.BoxGeometry(0.66, 1.18, 0.56);
+    const crowdMat = new THREE.MeshStandardMaterial({ roughness: 0.78 });
+    const crowdCount = isSoftwareGl ? 620 : 1400;
     const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCount);
     const dummy = new THREE.Object3D();
     const tmpCol = new THREE.Color();
-    const cPalette = [fixture.playerPrimary, fixture.playerSecondary, fixture.opponentPrimary, '#f8fafc', '#1e293b'];
+    const cPalette = [
+      fixture.playerPrimary,
+      fixture.playerSecondary,
+      fixture.opponentPrimary,
+      '#f8fafc',
+      '#facc15',
+      '#1e293b',
+      '#38bdf8',
+    ];
     for (let i = 0; i < crowdCount; i++) {
       const side = i % 4;
-      const tier = Math.floor(Math.random() * 3);
-      const y = 3.2 + tier * 3.35 + Math.random() * 0.6;
-      const dist = 10 + tier * 3.8;
+      const tier = Math.floor(Math.random() * 4);
+      const y = 3.2 + tier * 3.85 + Math.random() * 0.65;
+      const dist = 12.2 + tier * 4.4 + (Math.random() - 0.5) * 1.1;
       if (side === 0) {
-        dummy.position.set((Math.random() - 0.5) * (PITCH_W + 18), y, -HALF_L - dist);
+        dummy.position.set((Math.random() - 0.5) * (PITCH_W + 22), y, -HALF_L - dist);
       } else if (side === 1) {
-        dummy.position.set((Math.random() - 0.5) * (PITCH_W + 18), y, HALF_L + dist);
+        dummy.position.set((Math.random() - 0.5) * (PITCH_W + 22), y, HALF_L + dist);
       } else if (side === 2) {
-        dummy.position.set(-HALF_W - dist, y, (Math.random() - 0.5) * (PITCH_L + 14));
+        dummy.position.set(-HALF_W - dist, y, (Math.random() - 0.5) * (PITCH_L + 18));
       } else {
-        dummy.position.set(HALF_W + dist, y, (Math.random() - 0.5) * (PITCH_L + 14));
+        dummy.position.set(HALF_W + dist, y, (Math.random() - 0.5) * (PITCH_L + 18));
       }
-      dummy.scale.setScalar(0.88 + Math.random() * 0.25);
+      dummy.rotation.y = Math.random() * 0.4 - 0.2;
+      dummy.scale.set(0.9 + Math.random() * 0.22, 0.85 + Math.random() * 0.35, 0.9);
       dummy.updateMatrix();
       crowd.setMatrixAt(i, dummy.matrix);
       tmpCol.set(cPalette[i % cPalette.length]);
@@ -685,16 +828,35 @@ export function CareerPitch3D({
     crowd.computeBoundingSphere();
     scene.add(crowd);
 
-    // 4 Stadium Floodlight Towers
-    const towerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.65 });
+    // 4 Towering Stadium Floodlight Masts + Glowing Light Cones!
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.38, metalness: 0.72 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
-    [[-HALF_W - 14, -HALF_L - 15], [HALF_W + 14, -HALF_L - 15], [-HALF_W - 14, HALF_L + 15], [HALF_W + 14, HALF_L + 15]].forEach(([tx, tz]) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.75, 29, 8), towerMat);
-      pole.position.set(tx, 14.5, tz);
-      const bank = new THREE.Mesh(new THREE.BoxGeometry(5.5, 2.2, 0.8), lampMat);
-      bank.position.set(tx, 29, tz);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3c4,
+      transparent: true,
+      opacity: 0.055,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const beamGeo = new THREE.ConeGeometry(16, 48, 12, 1, true);
+    beamGeo.translate(0, -24, 0);
+    [
+      [-HALF_W - 18, -HALF_L - 19],
+      [HALF_W + 18, -HALF_L - 19],
+      [-HALF_W - 18, HALF_L + 19],
+      [HALF_W + 18, HALF_L + 19],
+    ].forEach(([tx, tz]) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.95, 38, 8), towerMat);
+      pole.position.set(tx, 19, tz);
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.8, 1.0), lampMat);
+      bank.position.set(tx, 38, tz);
       bank.lookAt(0, 0, 0);
-      scene.add(pole, bank);
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.set(tx, 37.5, tz);
+      beam.lookAt(0, 0, 0);
+      beam.rotateX(Math.PI / 2);
+      scene.add(pole, bank, beam);
     });
 
     // Football mesh
@@ -847,6 +1009,7 @@ export function CareerPitch3D({
         slideTimer: 0,
         slideVx: 0,
         slideVz: 0,
+        slideHitDone: false,
         yellowCards: 0,
         sentOff: false,
         kickTimer: 0,
@@ -884,6 +1047,7 @@ export function CareerPitch3D({
         slideTimer: 0,
         slideVx: 0,
         slideVz: 0,
+        slideHitDone: false,
         yellowCards: 0,
         sentOff: false,
         kickTimer: 0,
@@ -924,6 +1088,7 @@ export function CareerPitch3D({
         slideTimer: 0,
         slideVx: 0,
         slideVz: 0,
+        slideHitDone: false,
         yellowCards: 0,
         sentOff: false,
         kickTimer: 0,
@@ -972,10 +1137,30 @@ export function CareerPitch3D({
     let powerFromSetPiece = false;
     let isPowerBall = false;
     let cameraShake = 0;
-    let aiTackleCooldown = 2.6;
+    let aiTackleCooldown = 9.5;
     let userKnockedTimer = 0;
+    let crowdCheerTimer = 0;
     let chargingShot = false;
     let shotPower = 0;
+    // Delayed foul trigger so you SEE the full AI slide tackle & fall before the whistle!
+    let pendingFoul: {
+      timer: number;
+      kind: 'penalty' | 'freekick';
+      team: 'home' | 'away';
+      x: number;
+      z: number;
+      offender: FieldActor | null;
+    } | null = null;
+    // Pending Crooked Referee decision (Goal count/cancel OR Foul call/ignore!)
+    let refDecision: {
+      kind: 'goal' | 'foul';
+      team: 'home' | 'away';
+      foulKind?: 'penalty' | 'freekick';
+      label: string;
+      x: number;
+      z: number;
+      offender?: FieldActor | null;
+    } | null = null;
 
     let elapsedMatch = 0; // 0..90 seconds
     let half: 1 | 2 = 1;
@@ -1189,10 +1374,11 @@ export function CareerPitch3D({
           }
           a.yaw = goalYaw;
         } else if (a.team === defTeam && wallIdx < 3) {
-          // 3-player defensive wall 9.2m ahead of ball
-          const offset = (wallIdx - 1) * 1.15;
-          a.x = spotX + dirX * 9.2 + perpX * offset;
-          a.z = spotZ + dirZ * 9.2 + perpZ * offset;
+          // 3-player defensive wall 10.2m ahead, offset slightly toward near side so far corner is open!
+          const sideSign = spotX >= 0 ? -1 : 1;
+          const offset = (wallIdx - 1) * 1.05 + sideSign * 1.35;
+          a.x = spotX + dirX * 10.2 + perpX * offset;
+          a.z = spotZ + dirZ * 10.2 + perpZ * offset;
           a.yaw = Math.atan2(dirX, dirZ);
           a.flopTimer = 0;
           wallActors.push(a);
@@ -1289,18 +1475,32 @@ export function CareerPitch3D({
       ball.x = setPiece.spotX;
       ball.y = 0.24;
       ball.z = setPiece.spotZ;
-      const dirX = -Math.sin(aimYaw);
-      const dirZ = -Math.cos(aimYaw);
-      const clampedPitch = THREE.MathUtils.clamp(aimPitch, -0.05, 0.42);
+      let dirX = -Math.sin(aimYaw);
+      let dirZ = -Math.cos(aimYaw);
+      // Helpful aim assist on free kicks toward goal mouth so curling strikes find the corner!
+      if (setPiece.kind === 'freekick' && attackingNegZ) {
+        const toGoalAng = Math.atan2(-setPiece.spotX, -HALF_L - setPiece.spotZ);
+        const curAng = Math.atan2(dirX, dirZ);
+        let diff = toGoalAng - curAng;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) < 0.28) {
+          const blended = curAng + diff * 0.28;
+          dirX = Math.sin(blended);
+          dirZ = Math.cos(blended);
+        }
+      }
+      const clampedPitch = THREE.MathUtils.clamp(aimPitch, -0.05, 0.44);
       const spd =
         setPiece.kind === 'penalty'
           ? isPower ? 49 : 34
-          : isPower ? 53 : 33;
+          : isPower ? 48 : 34;
       ball.vx = dirX * spd;
       ball.vz = dirZ * spd;
+      // Realistic whip arc over the wall and dipping under the crossbar!
       ball.vy = setPiece.kind === 'penalty'
-        ? Math.max(1.2, 2.2 + clampedPitch * 11)
-        : Math.max(4.6, 6.2 + clampedPitch * 12);
+        ? Math.max(1.4, 2.3 + clampedPitch * 10.5)
+        : Math.max(6.8, 7.9 + clampedPitch * 11.2);
 
       isPowerBall = isPower;
       if (isPower) {
@@ -1317,8 +1517,8 @@ export function CareerPitch3D({
       lastTouchTeam = setPiece.team;
       lastPasser = null;
       lastShooter = attackingNegZ ? taker : null;
-      setPiece.flightTimer = 2.6;
-      setPiece.wallJumpTimer = 0.75;
+      setPiece.flightTimer = 2.8;
+      setPiece.wallJumpTimer = 0.65;
       aimDots.forEach((d) => { d.visible = false; });
       phase = 'set_piece_flight';
     };
@@ -1412,6 +1612,56 @@ export function CareerPitch3D({
         return;
       }
       showCard(target, isRed, 'قرار حكم غشاش!', 'Crooked ref call!');
+    };
+
+    const refDecideGoal = (count: boolean) => {
+      if (!refDecision || refDecision.kind !== 'goal' || phase !== 'ref_goal_decision') return;
+      const dec = refDecision;
+      refDecision = null;
+      if (count) {
+        if (dec.team === 'home') {
+          teamScore += 1;
+          phase = 'teammate_goal';
+          phaseTimer = 2.3;
+          lastScorerLabel = `${fixture.playerTeamShort} (${Math.ceil(elapsedMatch)}')`;
+          spawnConfetti(ball.x, -HALF_L + 4);
+        } else {
+          oppScore += 1;
+          phase = 'goal_conceded';
+          phaseTimer = 2.3;
+          lastScorerLabel = `${fixture.opponentShort} (${Math.ceil(elapsedMatch)}')`;
+        }
+        crowdCheerTimer = 3.8;
+        if (soundRef.current) playGoalFanfare();
+        showToast(lang === 'ar' ? 'الحكم احتسب الهدف! ✅' : 'GOAL COUNTED! ✅', 'goal', 2.2);
+      } else {
+        if (soundRef.current) playWhistleSound(true);
+        ball.x = 0;
+        ball.y = 0.24;
+        ball.z = dec.team === 'home' ? -HALF_L + 10 : HALF_L - 10;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.vz = 0;
+        owner = null;
+        pickCooldown = 0.6;
+        phase = 'playing';
+        showToast(lang === 'ar' ? 'تم إلغاء الهدف! قرار حكم غشاش 😂❌' : 'GOAL DISALLOWED! Crooked Ref! 😂❌', 'foul', 2.6);
+      }
+    };
+
+    const refDecideFoul = (callIt: boolean) => {
+      if (!refDecision || refDecision.kind !== 'foul' || phase !== 'ref_foul_decision') return;
+      const dec = refDecision;
+      refDecision = null;
+      if (callIt) {
+        callSetPiece(dec.foulKind ?? 'freekick', dec.team, dec.x, dec.z);
+        showToast(lang === 'ar' ? 'تم احتساب الفاول! ✅' : 'FOUL CALLED! ✅', 'foul', 2.0);
+      } else {
+        if (soundRef.current) playWhistleSound(false);
+        pickCooldown = 0.45;
+        phase = 'playing';
+        showToast(lang === 'ar' ? 'الحكم تجاهل الفاول — العب! 😂' : 'PLAY ON! Foul ignored! 😂', 'skill', 2.0);
+      }
     };
 
     resetPositionsForKickoff('home');
@@ -1752,6 +2002,8 @@ export function CareerPitch3D({
       refAwardPenalty,
       refAwardFreeKick,
       refBookClosest,
+      refDecideGoal,
+      refDecideFoul,
       startSecondHalf,
       toggleCamera: () => {
         cameraMode = cameraMode === 'fp' ? 'tp' : 'fp';
@@ -2009,11 +2261,20 @@ export function CareerPitch3D({
       if (cameraShake > 0) cameraShake = Math.max(0, cameraShake - dt);
       if (aiTackleCooldown > 0) aiTackleCooldown = Math.max(0, aiTackleCooldown - dt);
       if (userKnockedTimer > 0) userKnockedTimer = Math.max(0, userKnockedTimer - dt);
+      if (crowdCheerTimer > 0) crowdCheerTimer = Math.max(0, crowdCheerTimer - dt);
       if (cardBannerTimer > 0) {
         cardBannerTimer = Math.max(0, cardBannerTimer - dt);
         if (cardBannerTimer === 0) cardBanner = null;
       }
       if (pickCooldown > 0) pickCooldown = Math.max(0, pickCooldown - dt);
+
+      // Gentle drifting clouds & lively crowd bounce (erupts on goals!)
+      const nowT = performance.now() * 0.001;
+      for (let i = 0; i < clouds.length; i++) {
+        clouds[i].position.x += dt * (0.45 + (i % 3) * 0.15);
+        if (clouds[i].position.x > 165) clouds[i].position.x = -165;
+      }
+      crowd.position.y = crowdCheerTimer > 0 ? Math.abs(Math.sin(nowT * 11)) * 0.9 : Math.sin(nowT * 2.1) * 0.08;
 
       if (powerWindupTimer > 0) {
         powerWindupTimer -= dt;
@@ -2027,9 +2288,41 @@ export function CareerPitch3D({
         shotPower = Math.min(1, shotPower + dt * 1.15);
       }
 
+      if (pendingFoul && phase === 'playing') {
+        pendingFoul.timer -= dt;
+        if (pendingFoul.timer <= 0) {
+          const pf = pendingFoul;
+          pendingFoul = null;
+          if (isReferee) {
+            refDecision = {
+              kind: 'foul',
+              team: pf.team,
+              foulKind: pf.kind,
+              x: pf.x,
+              z: pf.z,
+              offender: pf.offender,
+              label:
+                pf.kind === 'penalty'
+                  ? lang === 'ar'
+                    ? `تدخل داخل منطقة الجزاء! هل تحتسب بلنتي لـ ${pf.team === 'home' ? fixture.playerTeamShort : fixture.opponentShort}؟`
+                    : `Box tackle! Call Penalty for ${pf.team === 'home' ? fixture.playerTeamShort : fixture.opponentShort}?`
+                  : lang === 'ar'
+                    ? `تدخل قوي! هل تحتسب فاول لـ ${pf.team === 'home' ? fixture.playerTeamShort : fixture.opponentShort}؟`
+                    : `Hard tackle! Call Free Kick for ${pf.team === 'home' ? fixture.playerTeamShort : fixture.opponentShort}?`,
+            };
+            phase = 'ref_foul_decision';
+            if (soundRef.current) playWhistleSound(true);
+          } else {
+            callSetPiece(pf.kind, pf.team, pf.x, pf.z);
+          }
+        }
+      }
+
       if (phase === 'kickoff') {
         phaseTimer -= dt;
         if (phaseTimer <= 0) phase = 'playing';
+      } else if (phase === 'ref_goal_decision' || phase === 'ref_foul_decision') {
+        // Frozen awaiting the Crooked Referee's ruling!
       } else if (phase === 'set_piece_choice') {
         if (setPiece && (setPiece.team === 'away' || isReferee)) {
           setPiece.waitTimer -= dt;
@@ -2072,10 +2365,10 @@ export function CareerPitch3D({
             }
           }
         }
-        // Wall block check on free kicks
+        // Tighter, realistic wall block check on free kicks (shots aimed over/around go IN!)
         if (setPiece && setPiece.kind === 'freekick') {
           for (const w of setPiece.wallActors) {
-            if (Math.hypot(ball.x - w.x, ball.z - w.z) < 0.75 && ball.y < 2.25) {
+            if (Math.hypot(ball.x - w.x, ball.z - w.z) < 0.56 && ball.y < 1.85) {
               ball.vz = -ball.vz * 0.42;
               ball.vx += (Math.random() - 0.5) * 5;
               ball.vy = 2.1;
@@ -2086,8 +2379,8 @@ export function CareerPitch3D({
             }
           }
         }
-        // Free ball flight physics
-        ball.vy -= (isPowerBall ? 17.5 : 14.2) * dt;
+        // Free ball flight physics (realistic whip-dip over the wall!)
+        ball.vy -= (isPowerBall ? 18.2 : 16.2) * dt;
         ball.x += ball.vx * dt;
         ball.y += ball.vy * dt;
         ball.z += ball.vz * dt;
@@ -2106,31 +2399,44 @@ export function CareerPitch3D({
         // Check goals
         if (ball.z < -HALF_L) {
           if (Math.abs(ball.x) < GOAL_HALF_W - 0.12 && ball.y < GOAL_H) {
-            teamScore += 1;
-            const isUserGoal = lastShooter === userActor;
-            if (isUserGoal) {
-              myGoals += 1;
-              phase = 'celebrating';
-              phaseTimer = 4.6;
-              celebrationTime = 0;
-              celebrationStyle = 'siuuu';
-              lastScorerLabel = `${playerName} (${Math.ceil(elapsedMatch)}')`;
-              spawnConfetti(userActor.x, userActor.z);
-              if (soundRef.current) playGoalFanfare();
-              showToast(
-                setPiece?.kind === 'penalty'
-                  ? lang === 'ar' ? 'هدف من ركلة جزاء! اختر احتفاليتك!' : 'PENALTY GOAL! Celebrate!'
-                  : lang === 'ar' ? 'هدف عالمي من ركلة حرة!' : 'WHAT A FREE KICK GOAL!',
-                'goal',
-                4.2
-              );
+            if (isReferee) {
+              refDecision = {
+                kind: 'goal',
+                team: 'home',
+                x: ball.x,
+                z: -HALF_L,
+                label: lang === 'ar' ? `هدف لـ ${fixture.playerTeamShort}! هل تحتسبه؟` : `Goal for ${fixture.playerTeamShort}! Count it?`,
+              };
+              phase = 'ref_goal_decision';
+              if (soundRef.current) playWhistleSound(true);
             } else {
-              phase = 'teammate_goal';
-              phaseTimer = 2.6;
-              lastScorerLabel = `${setPiece?.takerName ?? fixture.playerTeamShort} (${Math.ceil(elapsedMatch)}')`;
-              spawnConfetti(ball.x, -HALF_L + 4);
-              if (soundRef.current) playCrowdRoar();
-              showToast(lang === 'ar' ? 'هدف من زميلك!' : 'TEAMMATE SCORES!', 'goal', 2.4);
+              teamScore += 1;
+              crowdCheerTimer = 4.2;
+              const isUserGoal = lastShooter === userActor;
+              if (isUserGoal) {
+                myGoals += 1;
+                phase = 'celebrating';
+                phaseTimer = 4.6;
+                celebrationTime = 0;
+                celebrationStyle = 'siuuu';
+                lastScorerLabel = `${playerName} (${Math.ceil(elapsedMatch)}')`;
+                spawnConfetti(userActor.x, userActor.z);
+                if (soundRef.current) playGoalFanfare();
+                showToast(
+                  setPiece?.kind === 'penalty'
+                    ? lang === 'ar' ? 'هدف من ركلة جزاء! اختر احتفاليتك!' : 'PENALTY GOAL! Celebrate!'
+                    : lang === 'ar' ? 'هدف عالمي من ركلة حرة!' : 'WHAT A FREE KICK GOAL!',
+                  'goal',
+                  4.2
+                );
+              } else {
+                phase = 'teammate_goal';
+                phaseTimer = 2.6;
+                lastScorerLabel = `${setPiece?.takerName ?? fixture.playerTeamShort} (${Math.ceil(elapsedMatch)}')`;
+                spawnConfetti(ball.x, -HALF_L + 4);
+                if (soundRef.current) playCrowdRoar();
+                showToast(lang === 'ar' ? 'هدف من زميلك!' : 'TEAMMATE SCORES!', 'goal', 2.4);
+              }
             }
             setPiece = null;
           } else if (Math.abs(Math.abs(ball.x) - GOAL_HALF_W) < 0.45 && ball.y < GOAL_H + 0.3) {
@@ -2146,12 +2452,25 @@ export function CareerPitch3D({
           }
         } else if (ball.z > HALF_L) {
           if (Math.abs(ball.x) < GOAL_HALF_W - 0.12 && ball.y < GOAL_H) {
-            oppScore += 1;
-            phase = 'goal_conceded';
-            phaseTimer = 2.5;
-            lastScorerLabel = `${setPiece?.takerName ?? fixture.opponentShort} (${Math.ceil(elapsedMatch)}')`;
-            if (soundRef.current) playWhistleSound(false);
-            showToast(lang === 'ar' ? 'هدف للخصم من ركلة ثابتة!' : 'Opponent Scored Set Piece!', 'info', 2.2);
+            if (isReferee) {
+              refDecision = {
+                kind: 'goal',
+                team: 'away',
+                x: ball.x,
+                z: HALF_L,
+                label: lang === 'ar' ? `هدف لـ ${fixture.opponentShort}! هل تحتسبه؟` : `Goal for ${fixture.opponentShort}! Count it?`,
+              };
+              phase = 'ref_goal_decision';
+              if (soundRef.current) playWhistleSound(true);
+            } else {
+              oppScore += 1;
+              crowdCheerTimer = 3.2;
+              phase = 'goal_conceded';
+              phaseTimer = 2.5;
+              lastScorerLabel = `${setPiece?.takerName ?? fixture.opponentShort} (${Math.ceil(elapsedMatch)}')`;
+              if (soundRef.current) playWhistleSound(false);
+              showToast(lang === 'ar' ? 'هدف للخصم من ركلة ثابتة!' : 'Opponent Scored Set Piece!', 'info', 2.2);
+            }
             setPiece = null;
           } else {
             ball.z = HALF_L - 0.5;
@@ -2306,6 +2625,64 @@ export function CareerPitch3D({
             a.vz = a.slideVz;
             a.x = THREE.MathUtils.clamp(a.x + a.vx * dt, -HALF_W + 1, HALF_W - 1);
             a.z = THREE.MathUtils.clamp(a.z + a.vz * dt, -HALF_L + 1, HALF_L - 1);
+
+            // Real visible physical collision during AI slide tackle!
+            if (!a.slideHitDone) {
+              const hitBallDist = Math.hypot(ball.x - a.x, ball.z - a.z);
+              if (hitBallDist < 1.35 && owner && owner.team !== a.team && Math.hypot(owner.x - a.x, owner.z - a.z) > 1.55) {
+                // Clean tackle on the ball!
+                a.slideHitDone = true;
+                owner = a;
+                pickCooldown = 0.65;
+                lastTouchTeam = a.team;
+                if (soundRef.current) playKickSound(0.45);
+                showToast(lang === 'ar' ? 'استخلاص بالزحلقة!' : 'Clean slide win!', 'info', 1.1);
+              } else {
+                for (const vic of actors) {
+                  if (vic.team === a.team || vic.sentOff || vic.isGk || vic.flopTimer > 0) continue;
+                  if (Math.hypot(vic.x - a.x, vic.z - a.z) < 1.85) {
+                    a.slideHitDone = true;
+                    const foulTeam: 'home' | 'away' = vic.team;
+                    if (vic.isUser) {
+                      userKnockedTimer = 1.05;
+                      cameraShake = 0.34;
+                    } else {
+                      vic.flopTimer = 3.2;
+                      vic.flopAge = 0;
+                      vic.flopSide = Math.random() < 0.5 ? 1 : -1;
+                      vic.vx = a.slideVx * 0.55;
+                      vic.vz = a.slideVz * 0.55;
+                    }
+                    if (owner === vic) owner = null;
+                    if (soundRef.current) playWhistleSound(false);
+                    const inTargetBox =
+                      foulTeam === 'home'
+                        ? Math.abs(vic.x) <= 15 && vic.z <= -HALF_L + 16.5
+                        : Math.abs(vic.x) <= 15 && vic.z >= HALF_L - 16.5;
+                    if (!isReferee && Math.random() < 0.52) {
+                      showCard(a, Math.random() < 0.14, 'تدخل بالزحلقة!', 'Slide tackle foul!');
+                    }
+                    // Brief delay so you SEE the player slide & victim fall before set-piece camera!
+                    pendingFoul = {
+                      timer: 0.92,
+                      kind: inTargetBox ? 'penalty' : 'freekick',
+                      team: foulTeam,
+                      x: vic.x,
+                      z: vic.z,
+                      offender: a,
+                    };
+                    showToast(
+                      foulTeam === 'home'
+                        ? lang === 'ar' ? 'فاول على الخصم!' : 'Foul drawn!'
+                        : lang === 'ar' ? 'فاول على فريقك!' : 'Foul against your team!',
+                      'foul',
+                      1.6
+                    );
+                    break;
+                  }
+                }
+              }
+            }
             continue;
           }
 
@@ -2421,8 +2798,24 @@ export function CareerPitch3D({
             tx = THREE.MathUtils.clamp(a.homeX + ball.x * 0.16, -HALF_W + 3, HALF_W - 3);
           }
 
-          const dx = tx - a.x;
-          const dz = tz - a.z;
+          // Gentle teammate/player separation force so players stay spaced apart realistically!
+          let sepX = 0;
+          let sepZ = 0;
+          for (const other of actors) {
+            if (other === a || other.sentOff || other.isGk) continue;
+            const sdx = a.x - other.x;
+            const sdz = a.z - other.z;
+            const sd = Math.hypot(sdx, sdz);
+            const minGap = other.team === a.team ? 4.4 : 2.3;
+            if (sd > 0.05 && sd < minGap) {
+              const push = ((minGap - sd) / minGap) * 4.2;
+              sepX += (sdx / sd) * push;
+              sepZ += (sdz / sd) * push;
+            }
+          }
+
+          const dx = tx - a.x + sepX;
+          const dz = tz - a.z + sepZ;
           const d = Math.hypot(dx, dz);
           const spd = (a.team === 'away' ? 7.8 * oppSpeedScale : 8.0) * (a === owner ? 0.88 : 1);
           if (d > 0.6) {
@@ -2450,71 +2843,36 @@ export function CareerPitch3D({
           ball.vy = 0;
           lastTouchTeam = owner.team;
 
-          // Steal / aggressive AI slide tackle check against owner
-          if (pickCooldown <= 0) {
+          // Steal / visible AI slide tackle initiation (BOTH teams can commit fouls!)
+          if (pickCooldown <= 0 && !pendingFoul) {
             for (const other of actors) {
-              if (other.team === owner.team || other.stunTimer > 0 || other.flopTimer > 0 || other.sentOff) continue;
+              if (other.team === owner.team || other.stunTimer > 0 || other.flopTimer > 0 || other.slideTimer > 0 || other.sentOff) continue;
               const td = Math.hypot(other.x - ball.x, other.z - ball.z);
 
-              // Aggressive AI slide tackles against the user / teammates!
+              // Much less frequent, realistic visible slide tackles from BOTH away & home AI!
               if (
                 !other.isUser &&
-                other.team === 'away' &&
                 !other.isGk &&
                 aiTackleCooldown <= 0 &&
-                td < 3.8 &&
-                td > 1.25 &&
-                Math.random() < dt * (owner.isUser ? 0.52 : 0.28)
+                td < 4.4 &&
+                td > 1.75 &&
+                Math.random() < dt * (owner.isUser ? 0.24 : 0.14)
               ) {
-                aiTackleCooldown = 4.6;
+                aiTackleCooldown = 11.5;
                 const ddx = owner.x - other.x;
                 const ddz = owner.z - other.z;
                 const dlen = Math.max(0.2, Math.hypot(ddx, ddz));
-                other.slideTimer = 0.52;
-                other.slideVx = (ddx / dlen) * 14.5;
-                other.slideVz = (ddz / dlen) * 14.5;
+                other.slideTimer = 0.58;
+                other.slideHitDone = false;
+                other.slideVx = (ddx / dlen) * 15.2;
+                other.slideVz = (ddz / dlen) * 15.2;
                 other.yaw = Math.atan2(-other.slideVx, -other.slideVz);
                 if (soundRef.current) playSlideSound();
-
-                // Foul committed! Award Free Kick or Penalty!
-                if (Math.random() < 0.62) {
-                  const foulX = owner.x;
-                  const foulZ = owner.z;
-                  if (owner.isUser) {
-                    userKnockedTimer = 0.9;
-                    cameraShake = 0.28;
-                  } else {
-                    owner.flopTimer = 2.6;
-                    owner.flopAge = 0;
-                    owner.flopSide = Math.random() < 0.5 ? 1 : -1;
-                  }
-                  const inOppBox = Math.abs(foulX) <= 15 && foulZ <= -HALF_L + 16.5;
-                  if (Math.random() < 0.6) {
-                    showCard(other, Math.random() < 0.16, 'تدخل قوي على اللاعب!', 'Hard tackle foul!');
-                  }
-                  callSetPiece(inOppBox ? 'penalty' : 'freekick', 'home', foulX, foulZ);
-                  break;
-                }
-                owner = other;
-                pickCooldown = 0.6;
-                lastTouchTeam = other.team;
-                if (soundRef.current) playKickSound(0.45);
-                showToast(lang === 'ar' ? 'الخصم تدخل وخطف الكرة!' : 'Opponent slid in!', 'info', 1.1);
+                // NO instant foul here! Collision is evaluated live during the slide animation!
                 break;
               }
 
               if (td < (other.isUser ? 1.5 : 1.15)) {
-                // Rare AI foul / card when tackling the user hard
-                if (owner.isUser && !other.isUser && aiTackleCooldown <= 0 && Math.random() < 0.18) {
-                  aiTackleCooldown = 4.5;
-                  const foulX = owner.x;
-                  const foulZ = owner.z;
-                  userKnockedTimer = 0.75;
-                  showCard(other, Math.random() < 0.14, 'تدخل خشن', 'Hard foul');
-                  const inOppBox = Math.abs(foulX) <= 15 && foulZ <= -HALF_L + 16.5;
-                  callSetPiece(inOppBox ? 'penalty' : 'freekick', 'home', foulX, foulZ);
-                  break;
-                }
                 owner = other;
                 pickCooldown = 0.55;
                 lastTouchTeam = other.team;
@@ -2550,32 +2908,45 @@ export function CareerPitch3D({
           // Goal posts & Goal Line detection
           if (ball.z < -HALF_L) {
             if (Math.abs(ball.x) < GOAL_HALF_W - 0.12 && ball.y < GOAL_H) {
-              // HOME (User's Team) SCORES!!
-              teamScore += 1;
-              if (lastShooter === userActor) {
-                myGoals += 1;
-                phase = 'celebrating';
-                phaseTimer = 4.6;
-                celebrationTime = 0;
-                celebrationStyle = 'siuuu';
-                lastScorerLabel = `${playerName} (${Math.ceil(elapsedMatch)}')`;
-                spawnConfetti(userActor.x, userActor.z);
-                if (soundRef.current) playGoalFanfare();
-                showToast(lang === 'ar' ? 'قوووووووول! اختر احتفاليتك!' : 'GOOOOOAL! Pick your celebration!', 'goal', 4.4);
+              if (isReferee) {
+                refDecision = {
+                  kind: 'goal',
+                  team: 'home',
+                  x: ball.x,
+                  z: -HALF_L,
+                  label: lang === 'ar' ? `هدف لـ ${fixture.playerTeamShort}! هل تحتسبه؟` : `Goal for ${fixture.playerTeamShort}! Count it?`,
+                };
+                phase = 'ref_goal_decision';
+                if (soundRef.current) playWhistleSound(true);
               } else {
-                // Teammate scored! Award ASSIST if user passed within 9s!
-                const gotAssist = lastPasser === userActor && elapsedMatch - lastUserPassAt < 9.5;
-                if (gotAssist) {
-                  myAssists += 1;
-                  showToast(lang === 'ar' ? 'هدف + أسيست من تمريرتك! 🎯' : 'GOAL + YOUR ASSIST! 🎯', 'assist', 2.8);
+                // HOME (User's Team) SCORES!!
+                teamScore += 1;
+                crowdCheerTimer = 4.2;
+                if (lastShooter === userActor) {
+                  myGoals += 1;
+                  phase = 'celebrating';
+                  phaseTimer = 4.6;
+                  celebrationTime = 0;
+                  celebrationStyle = 'siuuu';
+                  lastScorerLabel = `${playerName} (${Math.ceil(elapsedMatch)}')`;
+                  spawnConfetti(userActor.x, userActor.z);
+                  if (soundRef.current) playGoalFanfare();
+                  showToast(lang === 'ar' ? 'قوووووووول! اختر احتفاليتك!' : 'GOOOOOAL! Pick your celebration!', 'goal', 4.4);
                 } else {
-                  showToast(lang === 'ar' ? 'هدف لفريقك!' : 'TEAM GOAL!', 'goal', 2.4);
+                  // Teammate scored! Award ASSIST if user passed within 9s!
+                  const gotAssist = lastPasser === userActor && elapsedMatch - lastUserPassAt < 9.5;
+                  if (gotAssist) {
+                    myAssists += 1;
+                    showToast(lang === 'ar' ? 'هدف + أسيست من تمريرتك! 🎯' : 'GOAL + YOUR ASSIST! 🎯', 'assist', 2.8);
+                  } else {
+                    showToast(lang === 'ar' ? 'هدف لفريقك!' : 'TEAM GOAL!', 'goal', 2.4);
+                  }
+                  phase = 'teammate_goal';
+                  phaseTimer = 2.6;
+                  lastScorerLabel = `${fixture.playerTeamShort} (${Math.ceil(elapsedMatch)}')`;
+                  spawnConfetti(ball.x, -HALF_L + 4);
+                  if (soundRef.current) playCrowdRoar();
                 }
-                phase = 'teammate_goal';
-                phaseTimer = 2.6;
-                lastScorerLabel = `${fixture.playerTeamShort} (${Math.ceil(elapsedMatch)}')`;
-                spawnConfetti(ball.x, -HALF_L + 4);
-                if (soundRef.current) playCrowdRoar();
               }
             } else if (Math.abs(Math.abs(ball.x) - GOAL_HALF_W) < 0.45 && ball.y < GOAL_H + 0.3) {
               ball.z = -HALF_L + 0.25;
@@ -2588,12 +2959,25 @@ export function CareerPitch3D({
             }
           } else if (ball.z > HALF_L) {
             if (Math.abs(ball.x) < GOAL_HALF_W - 0.12 && ball.y < GOAL_H) {
-              oppScore += 1;
-              phase = 'goal_conceded';
-              phaseTimer = 2.5;
-              lastScorerLabel = `${fixture.opponentShort} (${Math.ceil(elapsedMatch)}')`;
-              if (soundRef.current) playWhistleSound(false);
-              showToast(lang === 'ar' ? 'هدف للخصم!' : 'Opponent Scored!', 'info', 2.2);
+              if (isReferee) {
+                refDecision = {
+                  kind: 'goal',
+                  team: 'away',
+                  x: ball.x,
+                  z: HALF_L,
+                  label: lang === 'ar' ? `هدف لـ ${fixture.opponentShort}! هل تحتسبه؟` : `Goal for ${fixture.opponentShort}! Count it?`,
+                };
+                phase = 'ref_goal_decision';
+                if (soundRef.current) playWhistleSound(true);
+              } else {
+                oppScore += 1;
+                crowdCheerTimer = 3.2;
+                phase = 'goal_conceded';
+                phaseTimer = 2.5;
+                lastScorerLabel = `${fixture.opponentShort} (${Math.ceil(elapsedMatch)}')`;
+                if (soundRef.current) playWhistleSound(false);
+                showToast(lang === 'ar' ? 'هدف للخصم!' : 'Opponent Scored!', 'info', 2.2);
+              }
             } else {
               ball.z = HALF_L - 0.5;
               ball.vz = -ball.vz * 0.45;
@@ -2770,18 +3154,18 @@ export function CareerPitch3D({
         }
       }
 
-      // 3D aiming arc dots for Free Kicks & Penalties
+      // 3D aiming arc dots for Free Kicks & Penalties (matches exact whip-dip arc over wall!)
       if (phase === 'set_piece_aim' && setPiece) {
         const dirX = -Math.sin(yaw);
         const dirZ = -Math.cos(yaw);
-        const clampedP = THREE.MathUtils.clamp(pitch, -0.05, 0.42);
-        const vHor = setPiece.kind === 'penalty' ? 34 : 33;
-        const vy0 = setPiece.kind === 'penalty' ? Math.max(1.2, 2.2 + clampedP * 11) : Math.max(4.6, 6.2 + clampedP * 12);
+        const clampedP = THREE.MathUtils.clamp(pitch, -0.05, 0.44);
+        const vHor = 34;
+        const vy0 = setPiece.kind === 'penalty' ? Math.max(1.4, 2.3 + clampedP * 10.5) : Math.max(6.8, 7.9 + clampedP * 11.2);
         for (let i = 0; i < aimDots.length; i++) {
-          const tt = (i + 1) * 0.065;
+          const tt = (i + 1) * 0.068;
           const ax = setPiece.spotX + dirX * vHor * tt;
           const az = setPiece.spotZ + dirZ * vHor * tt;
-          const ay = Math.max(0.18, 0.24 + vy0 * tt - 0.5 * 14.2 * tt * tt);
+          const ay = Math.max(0.18, 0.24 + vy0 * tt - 0.5 * 16.2 * tt * tt);
           aimDots[i].visible = true;
           aimDots[i].position.set(ax, ay, az);
         }
@@ -2818,6 +3202,12 @@ export function CareerPitch3D({
         camera.lookAt(_camLook);
         camera.fov = THREE.MathUtils.damp(camera.fov, 64, 5, dt);
         camera.updateProjectionMatrix();
+      } else if ((phase === 'ref_goal_decision' || phase === 'ref_foul_decision') && refDecision) {
+        fpBoots.visible = false;
+        _targetPos.set(refDecision.x + 8, 5.2, refDecision.z + (refDecision.z < 0 ? 12 : -12));
+        camera.position.lerp(_targetPos, 0.1);
+        _camLook.set(refDecision.x, 1.0, refDecision.z);
+        camera.lookAt(_camLook);
       } else if (phase === 'set_piece_choice' && setPiece) {
         fpBoots.visible = false;
         const attackDir = setPiece.team === 'home' ? -1 : 1;
@@ -2919,6 +3309,9 @@ export function CareerPitch3D({
           phase,
           setPiece: setPiece
             ? { kind: setPiece.kind, team: setPiece.team, takerName: setPiece.takerName }
+            : null,
+          refDecision: refDecision
+            ? { kind: refDecision.kind, team: refDecision.team, foulKind: refDecision.foulKind, label: refDecision.label }
             : null,
           celebrationStyle,
           lastScorerLabel,
@@ -3073,6 +3466,58 @@ export function CareerPitch3D({
             }`}
           >
             {hud.toastText}
+          </div>
+        </div>
+      )}
+
+      {/* Crooked Referee Decision Modal: Count/Disallow Goal OR Call/Ignore Foul! */}
+      {(hud.phase === 'ref_goal_decision' || hud.phase === 'ref_foul_decision') && hud.refDecision && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/62 px-4">
+          <div className="w-full max-w-md rounded-2xl bg-slate-950/95 p-6 text-center text-white ring-2 ring-yellow-400 shadow-2xl">
+            <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-yellow-400 text-slate-950">
+              <Gavel className="h-5 w-5" />
+            </div>
+            <p className="text-xs font-extrabold text-yellow-300">
+              {hud.refDecision.kind === 'goal'
+                ? lang === 'ar' ? 'قرار الحكم على الهدف' : 'REFEREE GOAL DECISION'
+                : lang === 'ar' ? 'قرار الحكم على الخطأ' : 'REFEREE FOUL DECISION'}
+            </p>
+            <h2 className="font-display mt-1.5 text-xl font-extrabold">{hud.refDecision.label}</h2>
+            {hud.refDecision.kind === 'goal' ? (
+              <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.refDecideGoal(true)}
+                  className="flex-1 rounded-lg bg-emerald-500 py-3 text-sm font-extrabold text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'احسب الهدف' : 'Count Goal'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.refDecideGoal(false)}
+                  className="flex-1 rounded-lg bg-rose-600 py-3 text-sm font-extrabold text-white hover:bg-rose-500 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'إلغاء الهدف!' : 'Disallow Goal!'}
+                </button>
+              </div>
+            ) : (
+              <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.refDecideFoul(true)}
+                  className="flex-1 rounded-lg bg-amber-400 py-3 text-sm font-extrabold text-slate-950 hover:bg-amber-300 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'احتساب الفاول' : 'Call Foul'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.refDecideFoul(false)}
+                  className="flex-1 rounded-lg bg-slate-700 py-3 text-sm font-bold text-white hover:bg-slate-600 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'تجاهل — العب!' : 'Play On (Ignore)'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -82,11 +82,11 @@ export function MiniGamesView({
         <div>
           <button
             type="button"
-            onClick={activeGame ? () => onSelectMiniGame(null) : onBackHome}
+            onClick={onBackHome}
             className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
           >
             <BackArrow className="h-4 w-4" aria-hidden="true" />
-            <span>{activeGame ? mt.backToHub : t.backToGames}</span>
+            <span>{mt.backToHub}</span>
           </button>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-50 sm:text-3xl">
             {activeGame ? mt.games[activeGame].title : mt.sectionTitle}

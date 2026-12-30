@@ -18,7 +18,7 @@ import { ResultsView } from './components/ResultsView';
 import { ReviewView } from './components/ReviewView';
 import { ShooterGameView } from './components/ShooterGameView';
 import { SupermarketGameView } from './components/SupermarketGameView';
-import { TopBar } from './components/TopBar';
+import { TopBar, type HomeTab } from './components/TopBar';
 import { GAMES } from './data/games';
 import { loadKrillionBests, saveKrillionBest } from './data/krillion';
 import { QUESTIONS_EN_MAP } from './data/questionsEn';
@@ -120,6 +120,8 @@ export default function App() {
   const [miniGameBests, setMiniGameBests] = useState<MiniGameBestMap>(() => loadMiniGameBests());
   const [krillionBests, setKrillionBests] = useState<Record<string, number>>(() => loadKrillionBests());
   const [krillionGameId, setKrillionGameId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<HomeTab>('main');
+  const [initialGroupGame, setInitialGroupGame] = useState<null | 'huroof' | 'mafia'>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
   const [history, setHistory] = useState<RecentAttempt[]>(() => loadHistory());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
@@ -220,9 +222,21 @@ export default function App() {
 
   const navigateHome = useCallback(() => {
     if (soundEnabled) playClickSound();
+    setInitialGroupGame(null);
     setView('HOME');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [soundEnabled]);
+
+  const handleSelectTab = useCallback(
+    (tab: HomeTab) => {
+      if (soundEnabled) playClickSound();
+      setActiveTab(tab);
+      setInitialGroupGame(null);
+      setView('HOME');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [soundEnabled]
+  );
 
   const navigateRecords = useCallback(() => {
     if (soundEnabled) playClickSound();
@@ -233,6 +247,7 @@ export default function App() {
   const handleOpenMiniGames = useCallback(
     (id?: MiniGameId) => {
       if (soundEnabled) playClickSound();
+      setActiveTab('mini');
       setActiveMiniGame(id ?? null);
       setView('MINIGAMES');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -240,11 +255,16 @@ export default function App() {
     [soundEnabled]
   );
 
-  const handleOpenGroupGames = useCallback(() => {
-    if (soundEnabled) playClickSound();
-    setView('GROUP_GAMES');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [soundEnabled]);
+  const handleOpenGroupGame = useCallback(
+    (id: 'huroof' | 'mafia') => {
+      if (soundEnabled) playClickSound();
+      setActiveTab('group');
+      setInitialGroupGame(id);
+      setView('GROUP_GAMES');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [soundEnabled]
+  );
 
   const handleOpenShooter = useCallback(() => {
     if (soundEnabled) playClickSound();
@@ -331,20 +351,10 @@ export default function App() {
     []
   );
 
-  const scrollToHowItWorks = useCallback(() => {
-    if (view !== 'HOME') {
-      setView('HOME');
-      window.setTimeout(() => {
-        document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
-    } else {
-      document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [view]);
-
   const handleSelectGame = useCallback(
     (game: GameDefinition) => {
       if (soundEnabled) playClickSound();
+      setActiveTab('quizzes');
       setSelectedGame(game);
       setView('SETUP');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -489,30 +499,27 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0C0F14] dark:text-[#F1F5F9]">
       <TopBar
         currentView={view}
+        activeTab={activeTab}
         lang={lang}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onToggleLang={handleToggleLang}
-        onNavigateHome={navigateHome}
-        onNavigateMiniGames={() => handleOpenMiniGames()}
-        onNavigateGroupGames={handleOpenGroupGames}
-        onNavigateShooter={handleOpenShooter}
-        onNavigateParkour={handleOpenParkour}
-        onNavigateHorror={handleOpenHorror}
+        onSelectTab={handleSelectTab}
         onNavigateRecords={navigateRecords}
-        onScrollToHowItWorks={scrollToHowItWorks}
-        onQuickRandom={handleQuickRandom}
       />
 
       <div className="flex-1">
         {view === 'HOME' && (
           <HomeView
+            activeTab={activeTab}
             stats={stats}
             miniGameBests={miniGameBests}
             krillionBests={krillionBests}
             lang={lang}
+            onSelectTab={handleSelectTab}
             onSelectGame={handleSelectGame}
             onOpenMiniGame={handleOpenMiniGames}
+            onOpenGroupGame={handleOpenGroupGame}
             onOpenKrillion={handleOpenKrillion}
             onOpenFootballDraft={handleOpenFootballDraft}
             onOpenFootballCareer={handleOpenFootballCareer}
@@ -524,6 +531,7 @@ export default function App() {
             onOpenCity={handleOpenCity}
             onOpenCardWar={handleOpenCardWar}
             onOpenFighter={handleOpenFighter}
+            onQuickRandom={handleQuickRandom}
             onOpenRecords={navigateRecords}
           />
         )}
@@ -572,16 +580,18 @@ export default function App() {
             onToggleSound={handleToggleSound}
             onSelectMiniGame={setActiveMiniGame}
             onRecordScore={handleRecordMiniGame}
-            onBackHome={navigateHome}
+            onBackHome={() => handleSelectTab('mini')}
           />
         )}
 
         {view === 'GROUP_GAMES' && (
           <GroupGamesView
+            key={initialGroupGame ?? 'hub'}
             lang={lang}
+            initialGame={initialGroupGame}
             soundEnabled={soundEnabled}
             onToggleSound={handleToggleSound}
-            onBackHome={navigateHome}
+            onBackHome={() => handleSelectTab('group')}
           />
         )}
 
@@ -594,7 +604,7 @@ export default function App() {
             onChangeSettings={setSettings}
             onStart={() => handleStartQuiz()}
             onPlayKrillion={() => handleOpenKrillion(selectedGame.id)}
-            onBack={navigateHome}
+            onBack={() => handleSelectTab('quizzes')}
           />
         )}
 

@@ -1,40 +1,30 @@
 import { useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Building2,
-  Calculator,
-  Crosshair,
-  Crown,
-  Flame,
-  Footprints,
-  Gamepad2,
-  Gauge,
-  Grid2X2,
-  Hash,
-  Keyboard,
-  Layers,
-  MousePointerClick,
-  Palette,
-  Pickaxe,
-  Sparkles,
-  Store,
-  Swords,
-  Trophy,
-  Zap,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Gamepad2, Pickaxe, Shuffle, Trophy } from 'lucide-react';
 import { GAMES } from '../data/games';
+import { HUROOF_TOTAL_COUNT } from '../data/huroof';
 import { GAME_EN_META, getCategoryLabel, MINIGAMES_COPY, UI_COPY } from '../i18n';
-import type { GameCategory, GameDefinition, Language, MiniGameBestMap, MiniGameId, StatsMap } from '../types';
+import type {
+  GameCategory,
+  GameDefinition,
+  Language,
+  MiniGameBestMap,
+  MiniGameId,
+  StatsMap,
+} from '../types';
 import { GameCover } from './GameCover';
+import { MiniGameArt } from './MiniGameArt';
+import type { HomeTab } from './TopBar';
 
 interface HomeViewProps {
+  activeTab: HomeTab;
   stats: StatsMap;
   miniGameBests: MiniGameBestMap;
   krillionBests: Record<string, number>;
   lang: Language;
+  onSelectTab: (tab: HomeTab) => void;
   onSelectGame: (game: GameDefinition) => void;
   onOpenMiniGame: (id?: MiniGameId) => void;
+  onOpenGroupGame: (id: 'mafia' | 'huroof') => void;
   onOpenKrillion: (gameId?: string) => void;
   onOpenFootballDraft: () => void;
   onOpenFootballCareer: () => void;
@@ -46,7 +36,39 @@ interface HomeViewProps {
   onOpenCity: () => void;
   onOpenCardWar: () => void;
   onOpenFighter: () => void;
+  onQuickRandom: () => void;
   onOpenRecords: () => void;
+}
+
+interface VisualCardImageProps {
+  src: string;
+  alt: string;
+  fallbackGradient: string;
+  titleFallback: string;
+}
+
+function VisualCardImage({ src, alt, fallbackGradient, titleFallback }: VisualCardImageProps) {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div className={`relative aspect-[16/10] w-full overflow-hidden bg-gradient-to-br ${fallbackGradient}`}>
+      {!failed ? (
+        <img
+          src={src}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center text-white/85">
+          <Gamepad2 className="h-10 w-10 opacity-80" aria-hidden="true" />
+          <span className="font-display text-lg font-bold">{titleFallback}</span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const FILTER_IDS: Array<'all' | GameCategory> = [
@@ -58,32 +80,44 @@ const FILTER_IDS: Array<'all' | GameCategory> = [
   'horror',
 ];
 
-const MINI_BUTTONS: Array<{
-  id: MiniGameId;
-  Icon: typeof Zap;
-  tone: string;
-}> = [
-  { id: 'reaction', Icon: Zap, tone: 'text-emerald-600 dark:text-emerald-400' },
-  { id: 'memory', Icon: Layers, tone: 'text-sky-600 dark:text-sky-400' },
-  { id: 'aim', Icon: Crosshair, tone: 'text-rose-600 dark:text-rose-400' },
-  { id: 'math', Icon: Calculator, tone: 'text-amber-600 dark:text-amber-400' },
-  { id: 'pattern', Icon: Grid2X2, tone: 'text-purple-600 dark:text-purple-400' },
-  { id: 'football', Icon: Trophy, tone: 'text-emerald-600 dark:text-emerald-400' },
-  { id: 'fps', Icon: Gauge, tone: 'text-cyan-600 dark:text-cyan-400' },
-  { id: 'merge', Icon: Sparkles, tone: 'text-orange-600 dark:text-orange-400' },
-  { id: 'cps', Icon: MousePointerClick, tone: 'text-amber-600 dark:text-amber-400' },
-  { id: 'typing', Icon: Keyboard, tone: 'text-sky-600 dark:text-sky-400' },
-  { id: 'stroop', Icon: Palette, tone: 'text-purple-600 dark:text-purple-400' },
-  { id: 'chimp', Icon: Hash, tone: 'text-cyan-600 dark:text-cyan-400' },
+const MINI_GAME_IDS: MiniGameId[] = [
+  'reaction',
+  'memory',
+  'aim',
+  'math',
+  'pattern',
+  'football',
+  'fps',
+  'merge',
+  'cps',
+  'typing',
+  'stroop',
+  'chimp',
 ];
 
+interface MainGameItem {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  descAr: string;
+  descEn: string;
+  metaAr: string;
+  metaEn: string;
+  image: string;
+  fallbackGradient: string;
+  onOpen: () => void;
+}
+
 export function HomeView({
+  activeTab,
   stats,
   miniGameBests,
   krillionBests,
   lang,
+  onSelectTab,
   onSelectGame,
   onOpenMiniGame,
+  onOpenGroupGame,
   onOpenKrillion,
   onOpenFootballDraft,
   onOpenFootballCareer,
@@ -95,14 +129,166 @@ export function HomeView({
   onOpenCity,
   onOpenCardWar,
   onOpenFighter,
+  onQuickRandom,
   onOpenRecords,
 }: HomeViewProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | GameCategory>('all');
+  const isAr = lang === 'ar';
   const t = UI_COPY[lang];
   const mt = MINIGAMES_COPY[lang];
-  const ForwardArrow = lang === 'ar' ? ArrowLeft : ArrowRight;
+  const ForwardArrow = isAr ? ArrowLeft : ArrowRight;
 
-  const filteredGames = useMemo(() => {
+  const mainGames: MainGameItem[] = useMemo(
+    () => [
+      {
+        id: 'shooter',
+        titleAr: 'لعبة الشوتر 3D',
+        titleEn: 'Tactical Shooter 3D',
+        descAr: 'قتال منظور أول سريع مع أسلحة ومواجهات متتالية في ساحة ثلاثية الأبعاد.',
+        descEn: 'Fast-paced first-person arena action with weapons and enemy waves.',
+        metaAr: 'أكشن · ثلاثي الأبعاد',
+        metaEn: 'Action · 3D FPS',
+        image: '/src/assets/images/main_shooter_arena_1798627824774.jpg',
+        fallbackGradient: 'from-rose-700 via-slate-900 to-slate-950',
+        onOpen: onOpenShooter,
+      },
+      {
+        id: 'football-career',
+        titleAr: 'محاكي كرة القدم 3D',
+        titleEn: 'Football Career 3D',
+        descAr: 'العب مسيرتك الكروية أو ادخل وضع الحكم الغشاش في ملعب ضخم مع جمهور وأضواء.',
+        descEn: 'Live your football career or play Crooked Referee mode in a packed stadium.',
+        metaAr: 'رياضة · منظور أول ووضع حكم',
+        metaEn: 'Sports · 1st Person & Ref Mode',
+        image: '/src/assets/images/main_football_career_1798627824637.jpg',
+        fallbackGradient: 'from-emerald-700 via-teal-900 to-slate-950',
+        onOpen: onOpenFootballCareer,
+      },
+      {
+        id: 'fighter-2d',
+        titleAr: 'قتال 2D — 20 مقاتل',
+        titleEn: '2D Fighter — 20 Heroes',
+        descAr: 'اختر مقاتلك وخصمك من 20 شخصية بأزياء وقفازات وحركات خاصة مدهشة.',
+        descEn: 'Pick from 20 stylized fighters with unique outfits, gloves, and special moves.',
+        metaAr: 'قتال · 20 شخصية',
+        metaEn: 'Fighting · 20 Characters',
+        image: '/src/assets/images/main_fighter_2d_1798627824990.jpg',
+        fallbackGradient: 'from-fuchsia-700 via-indigo-900 to-slate-950',
+        onOpen: onOpenFighter,
+      },
+      {
+        id: 'supermarket',
+        titleAr: 'محاكي السوبر ماركت 3D',
+        titleEn: 'Supermarket Sim 3D',
+        descAr: 'رتّب الرفوف، احسب المشتريات على الكاشير، وطوّر متجرك خطوة بخطوة.',
+        descEn: 'Stock shelves, run the checkout scanner, and expand your own grocery store.',
+        metaAr: 'محاكاة · ثلاثي الأبعاد',
+        metaEn: 'Simulation · 3D',
+        image: '/src/assets/images/main_supermarket_sim_1798627825315.jpg',
+        fallbackGradient: 'from-teal-600 via-cyan-800 to-slate-950',
+        onOpen: onOpenSupermarket,
+      },
+      {
+        id: 'city-builder',
+        titleAr: 'ابنِ مدينتك 3D',
+        titleEn: 'Build a City 3D',
+        descAr: 'خطط الطرق، ابنِ الأبراج والحدائق، وشاهد مدينتك تنمو وتزدهر أمامك.',
+        descEn: 'Design roads, construct towers and parks, and watch your 3D city come alive.',
+        metaAr: 'بناء · استراتيجية',
+        metaEn: 'Builder · Strategy',
+        image: '/src/assets/images/main_city_builder_1798627826039.jpg',
+        fallbackGradient: 'from-sky-600 via-emerald-800 to-slate-950',
+        onOpen: onOpenCity,
+      },
+      {
+        id: 'chess',
+        titleAr: 'الشطرنج (500–3000)',
+        titleEn: 'Chess (500–3000 Elo)',
+        descAr: 'واجه روبوتات ذكية حتى 3000 إيلو مع مراجعة كاملة لكل نقلة بعد المباراة.',
+        descEn: 'Challenge calibrated bots up to 3000 Elo with full post-game move review.',
+        metaAr: 'استراتيجية · مراجعة نقلات',
+        metaEn: 'Strategy · Move Review',
+        image: '/src/assets/images/main_chess_grandmaster_1798627825597.jpg',
+        fallbackGradient: 'from-amber-800 via-stone-900 to-slate-950',
+        onOpen: onOpenChess,
+      },
+      {
+        id: 'horror',
+        titleAr: 'بيت الفانوس — رعب',
+        titleEn: 'Lantern Manor — Horror',
+        descAr: 'استكشف المنزل المظلم بنور الفانوس وحاول النجاة والهروب قبل فوات الأوان.',
+        descEn: 'Explore a haunted manor by lantern light and escape before darkness catches you.',
+        metaAr: 'رعب وبقاء · ثلاثي الأبعاد',
+        metaEn: 'Horror Survival · 3D',
+        image: '/src/assets/images/cover_resident_evil_manor_1798300495157.jpg',
+        fallbackGradient: 'from-zinc-800 via-stone-900 to-black',
+        onOpen: onOpenHorror,
+      },
+      {
+        id: 'parkour',
+        titleAr: 'باركور — 50 مرحلة',
+        titleEn: 'Parkour — 50 Stages',
+        descAr: 'اقفز فوق المنصات والعوائق عبر 50 مرحلة متصاعدة الصعوبة بإتقان وسرعة.',
+        descEn: 'Jump across platforms and traps through 50 increasingly challenging stages.',
+        metaAr: 'مغامرات · 50 مرحلة',
+        metaEn: 'Platformer · 50 Stages',
+        image: '/src/assets/images/cover_geometry_dash_1798285498356.jpg',
+        fallbackGradient: 'from-sky-700 via-indigo-900 to-slate-950',
+        onOpen: onOpenParkour,
+      },
+      {
+        id: 'football-draft',
+        titleAr: 'فوتبول درافت',
+        titleEn: 'Football Draft',
+        descAr: 'ابنِ أقوى تشكيلة من نجوم الكرة وخض بطولات ومحاكاة مباريات مثيرة.',
+        descEn: 'Draft your dream squad of football stars and simulate knockout tournaments.',
+        metaAr: 'رياضة · بناء تشكيلة',
+        metaEn: 'Sports · Squad Builder',
+        image: '/src/assets/images/cover_ea_fc_pitch_1798300493797.jpg',
+        fallbackGradient: 'from-emerald-700 via-slate-900 to-slate-950',
+        onOpen: onOpenFootballDraft,
+      },
+      {
+        id: 'card-war',
+        titleAr: 'حرب البطاقات',
+        titleEn: 'Card War',
+        descAr: 'مبارزات أوراق تكتيكية بالهجوم والدفاع وتفوق العناصر في كل جولة.',
+        descEn: 'Tactical deck battles with attack, defense, and elemental synergies.',
+        metaAr: 'بطاقات · مبارزات',
+        metaEn: 'Cards · Duels',
+        image: '/src/assets/images/cover_yugioh_duel_links_1798300494438.jpg',
+        fallbackGradient: 'from-indigo-700 via-purple-900 to-slate-950',
+        onOpen: onOpenCardWar,
+      },
+      {
+        id: 'krillion',
+        titleAr: 'كريليون — الحفّار',
+        titleEn: 'Krillion Miner',
+        descAr: 'احفر أعمق كلما كانت إجابتك أندر في أسئلة تتجدد يومياً عبر 20 لعبة.',
+        descEn: 'Dig deeper with rarer answers in daily-rotating trivia across 20 games.',
+        metaAr: 'تحدي يومي · 300 سؤال',
+        metaEn: 'Daily Challenge · 300 Prompts',
+        image: '/src/assets/images/cover_terraria_world_1798285502105.jpg',
+        fallbackGradient: 'from-amber-700 via-stone-900 to-slate-950',
+        onOpen: () => onOpenKrillion(),
+      },
+    ],
+    [
+      onOpenCardWar,
+      onOpenChess,
+      onOpenCity,
+      onOpenFighter,
+      onOpenFootballCareer,
+      onOpenFootballDraft,
+      onOpenHorror,
+      onOpenKrillion,
+      onOpenParkour,
+      onOpenShooter,
+      onOpenSupermarket,
+    ]
+  );
+
+  const filteredQuizzes = useMemo(() => {
     if (activeCategory === 'all') return GAMES;
     return GAMES.filter((game) => game.category === activeCategory);
   }, [activeCategory]);
@@ -122,225 +308,129 @@ export function HomeView({
     return { gamesPlayed, avgBest };
   }, [stats]);
 
-  const scrollToCatalog = () => {
-    const el = document.getElementById('games-catalog');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const headerMeta: Record<HomeTab, { title: string; subtitle: string; count: string }> = {
+    main: {
+      title: isAr ? 'الألعاب الرئيسية' : 'Main Games',
+      subtitle: isAr
+        ? 'اختر لعبتك وابدأ اللعب فوراً — شوتر، كرة قدم، قتال، محاكاة، شطرنج، رعب والمزيد.'
+        : 'Pick any flagship game and jump straight in — shooter, football, fighting, sims, chess, horror & more.',
+      count: isAr ? `${mainGames.length} لعبة` : `${mainGames.length} games`,
+    },
+    mini: {
+      title: isAr ? 'الميني جيمز' : 'Mini Games',
+      subtitle: isAr
+        ? 'تحديات سريعة وممتعة تختبر سرعة رد فعلك، ذاكرتك، ودقة تصويبك.'
+        : 'Quick, addictive challenges that test your reflexes, memory, speed, and aim.',
+      count: isAr ? `${MINI_GAME_IDS.length} لعبة` : `${MINI_GAME_IDS.length} games`,
+    },
+    group: {
+      title: isAr ? 'الألعاب الجماعية' : 'Group Games',
+      subtitle: isAr
+        ? 'اجمع أصدقاءك أو عائلتك والعبوا معاً على جهاز واحد في تحديات مشوّقة.'
+        : 'Gather friends or family and play together on a single device.',
+      count: isAr ? 'لعبتان' : '2 games',
+    },
+    quizzes: {
+      title: isAr ? 'الأسئلة والتحديات' : 'Quizzes',
+      subtitle: isAr
+        ? 'اختبر معلوماتك في 20 لعبة مشهورة مع تتبع أفضل نتائجك وسلسلة إجاباتك.'
+        : 'Test your knowledge across 20 popular games and track your personal records.',
+      count: isAr
+        ? `${GAMES.length} لعبة · ${totalQuestions} سؤال`
+        : `${GAMES.length} games · ${totalQuestions} questions`,
+    },
   };
 
+  const currentHeader = headerMeta[activeTab];
+
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 lg:px-8 lg:pt-14">
-      {/* Focused Hero Section */}
-      <section className="animate-fade-up border-b border-slate-200 pb-12 dark:border-white/8">
-        <div className="max-w-3xl">
-          <p className="mb-3 text-sm font-semibold text-amber-600 dark:text-amber-400">
-            {t.heroKicker}
+    <main className="mx-auto max-w-6xl px-4 pb-24 pt-10 sm:px-6 lg:px-8 lg:pt-12">
+      {/* Clean, playful neal.fun-inspired section intro */}
+      <section className="animate-fade-up mb-10 flex flex-col gap-5 border-b border-slate-200 pb-8 sm:flex-row sm:items-end sm:justify-between dark:border-white/8">
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+            {currentHeader.count}
           </p>
-          <h1 className="font-display text-balance text-3xl font-bold leading-tight text-slate-900 dark:text-slate-50 sm:text-5xl">
-            {t.heroTitle}
+          <h1 className="font-display mt-1.5 text-balance text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50 sm:text-5xl">
+            {currentHeader.title}
           </h1>
-          <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600 dark:text-slate-400 sm:text-lg">
-            {t.heroSubtitle}
+          <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-slate-400">
+            {currentHeader.subtitle}
           </p>
+        </div>
 
-          <div className="mt-7 flex flex-wrap items-center gap-4">
+        {/* Context action for active tab */}
+        {activeTab === 'quizzes' && (
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={scrollToCatalog}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 transition-colors duration-150 hover:bg-amber-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
+              onClick={onQuickRandom}
+              className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 active:scale-[0.98] cursor-pointer"
             >
-              <span>{t.browseGames}</span>
-              <ForwardArrow className="h-4 w-4" aria-hidden="true" />
+              <Shuffle className="h-4 w-4" aria-hidden="true" />
+              <span>{t.randomChallenge}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={onOpenShooter}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition-colors duration-150 hover:bg-rose-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Crosshair className="h-4 w-4" aria-hidden="true" />
-              <span>{t.shooterBtn}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenKrillion()}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-stone-900 px-5 py-2.5 text-sm font-bold text-amber-300 ring-1 ring-amber-500/40 transition-colors duration-150 hover:bg-stone-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Pickaxe className="h-4 w-4" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'كريليون (الحفّار)' : 'Krillion Miner'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenParkour}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors duration-150 hover:bg-sky-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Footprints className="h-4 w-4" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'باركور (50 مرحلة)' : 'Parkour (50 Stages)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenHorror}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-bold text-amber-300 ring-1 ring-amber-500/50 shadow-sm transition-colors duration-150 hover:bg-zinc-900 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Flame className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'بيت الفانوس (رعب)' : 'Lantern Manor (Horror)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenFootballDraft}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-colors duration-150 hover:bg-emerald-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-5 w-5 shrink-0 drop-shadow-sm"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="10.2" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.4" />
-                <polygon points="12,7.1 15.6,9.7 14.2,13.9 9.8,13.9 8.4,9.7" fill="#0f172a" />
-                <path
-                  d="M12 7.1V2.2M15.6 9.7l4.6-1.5M14.2 13.9l2.8 4.4M9.8 13.9l-2.8 4.4M8.4 9.7L3.8 8.2"
-                  stroke="#0f172a"
-                  strokeWidth="1.25"
-                  strokeLinecap="round"
-                />
-                <polygon points="12,1.8 14.6,3.1 12,4 9.4,3.1" fill="#0f172a" />
-                <polygon points="21.9,9.1 20.1,7.3 19.3,9.6 21.1,11.6" fill="#0f172a" />
-                <polygon points="2.1,9.1 3.9,7.3 4.7,9.6 2.9,11.6" fill="#0f172a" />
-                <polygon points="17.8,19.7 16.4,17.8 14.6,19.4 15.8,21.2" fill="#0f172a" />
-                <polygon points="6.2,19.7 7.6,17.8 9.4,19.4 8.2,21.2" fill="#0f172a" />
-              </svg>
-              <span>{lang === 'ar' ? 'فوتبول درافت' : 'Football Draft'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenFootballCareer}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-lime-600 px-5 py-2.5 text-sm font-bold text-slate-950 ring-1 ring-lime-300/60 shadow-sm transition-colors duration-150 hover:bg-lime-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-300 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Trophy className="h-4 w-4" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'مسيرة كرة قدم 3D' : 'Football Career 3D'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenChess}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-900 px-5 py-2.5 text-sm font-bold text-amber-100 ring-1 ring-amber-400/50 transition-colors duration-150 hover:bg-amber-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Crown className="h-4 w-4 text-amber-300" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'شطرنج (500–3000)' : 'Chess (500–3000)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenSupermarket}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-teal-600 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-teal-300/50 shadow-sm transition-colors duration-150 hover:bg-teal-500 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Store className="h-4 w-4 text-amber-200" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'محاكي السوبر ماركت 3D' : 'Supermarket Sim 3D'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenCity}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-emerald-300/50 shadow-sm transition-colors duration-150 hover:bg-emerald-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Building2 className="h-4 w-4 text-lime-200" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'ابنِ مدينتك 3D' : 'Build a City 3D'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenCardWar}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-amber-300/55 shadow-sm transition-colors duration-150 hover:bg-indigo-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Swords className="h-4 w-4 text-amber-300" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'حرب البطاقات' : 'Card War'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenFighter}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-fuchsia-700 px-5 py-2.5 text-sm font-bold text-white ring-1 ring-pink-300/55 shadow-sm transition-colors duration-150 hover:bg-fuchsia-600 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Flame className="h-4 w-4 text-amber-300" aria-hidden="true" />
-              <span>{lang === 'ar' ? 'قتال 2D (20 مقاتل)' : '2D Fighter (20 Heroes)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenMiniGame()}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-5 py-2.5 text-sm font-semibold text-amber-700 transition-colors duration-150 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-amber-400/35 dark:bg-amber-400/10 dark:text-amber-300 dark:hover:bg-amber-400/20 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Gamepad2 className="h-4 w-4" aria-hidden="true" />
-              <span>{t.miniGamesBtn}</span>
-            </button>
-
             <button
               type="button"
               onClick={onOpenRecords}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-800 transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/12 dark:bg-white/4 dark:text-slate-200 dark:hover:border-white/20 dark:hover:bg-white/8 cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-white/10 dark:bg-white/6 dark:text-slate-200 dark:hover:bg-white/10 cursor-pointer"
             >
-              <Trophy className="h-4 w-4 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+              <Trophy className="h-4 w-4 text-amber-500" aria-hidden="true" />
               <span>{t.myRecords}</span>
             </button>
           </div>
-        </div>
-
-        {/* Clean 4-column unboxed KPI strip */}
-        <div className="mt-10 grid grid-cols-2 gap-x-8 gap-y-5 border-t border-slate-200 pt-7 dark:border-white/8 sm:grid-cols-4">
-          <div>
-            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
-              {GAMES.length}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statGames}</p>
-          </div>
-          <div>
-            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
-              {totalQuestions}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statQuestions}</p>
-          </div>
-          <div>
-            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
-              {summary.gamesPlayed} / {GAMES.length}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statPlayed}</p>
-          </div>
-          <div>
-            <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 dark:text-slate-50">
-              {summary.avgBest !== null ? `${summary.avgBest}%` : '—'}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{t.statAvg}</p>
-          </div>
-        </div>
+        )}
       </section>
 
-      {/* 8 Mini-Games Quick Buttons Strip */}
-      <section className="border-b border-slate-200 py-10 dark:border-white/8">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-50">
-              {mt.sectionTitle}
-            </h2>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              {mt.sectionSubtitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onOpenMiniGame()}
-            className="inline-flex items-center gap-1 self-start text-sm font-semibold text-amber-600 transition-colors hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-300 sm:self-auto cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <span>{mt.openAll}</span>
-            <ForwardArrow className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
+      {/* TAB 1: MAIN GAMES — 2-column alternating visual image grid */}
+      {activeTab === 'main' && (
+        <section className="animate-fade-up grid grid-cols-1 gap-7 sm:grid-cols-2 lg:gap-8">
+          {mainGames.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onOpen}
+              className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-amber-500/60 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/8 dark:bg-[#141821] dark:hover:border-amber-400/50 dark:hover:bg-[#191F2B] cursor-pointer ${
+                isAr ? 'text-right' : 'text-left'
+              }`}
+            >
+              <VisualCardImage
+                src={item.image}
+                alt={isAr ? item.titleAr : item.titleEn}
+                fallbackGradient={item.fallbackGradient}
+                titleFallback={isAr ? item.titleAr : item.titleEn}
+              />
 
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {MINI_BUTTONS.map(({ id, Icon, tone }) => {
+              <div className="flex flex-1 flex-col p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {isAr ? item.metaAr : item.metaEn}
+                    </p>
+                    <h2 className="font-display mt-1 text-xl font-bold text-slate-900 transition-colors group-hover:text-amber-600 dark:text-slate-50 dark:group-hover:text-amber-300 sm:text-2xl">
+                      {isAr ? item.titleAr : item.titleEn}
+                    </h2>
+                  </div>
+                  <span
+                    className={`mt-1 inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-800 transition-colors group-hover:bg-amber-500 group-hover:text-slate-950 dark:bg-white/8 dark:text-slate-100 dark:group-hover:bg-amber-400 dark:group-hover:text-slate-950`}
+                  >
+                    <span>{isAr ? 'العب' : 'Play'}</span>
+                    <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                </div>
+                <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                  {isAr ? item.descAr : item.descEn}
+                </p>
+              </div>
+            </button>
+          ))}
+        </section>
+      )}
+
+      {/* TAB 2: MINI GAMES — Same crisp 2-column visual art grid */}
+      {activeTab === 'mini' && (
+        <section className="animate-fade-up grid grid-cols-1 gap-7 sm:grid-cols-2 lg:gap-8">
+          {MINI_GAME_IDS.map((id) => {
             const meta = mt.games[id];
             const bestVal = miniGameBests[id];
             return (
@@ -348,232 +438,286 @@ export function HomeView({
                 key={id}
                 type="button"
                 onClick={() => onOpenMiniGame(id)}
-                className="group flex min-h-[76px] flex-col items-start justify-between rounded-xl border border-slate-200 bg-white p-4 text-start transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-500/60 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/8 dark:bg-[#151921] dark:hover:border-amber-400/45 dark:hover:bg-[#1A202B] dark:hover:shadow-none cursor-pointer"
+                className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-amber-500/60 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/8 dark:bg-[#141821] dark:hover:border-amber-400/50 dark:hover:bg-[#191F2B] cursor-pointer ${
+                  isAr ? 'text-right' : 'text-left'
+                }`}
               >
-                <Icon className={`h-5 w-5 ${tone}`} aria-hidden="true" />
-                <div className="mt-2.5">
-                  <p className="font-display text-sm font-bold text-slate-900 group-hover:text-amber-600 dark:text-slate-50 dark:group-hover:text-amber-300">
-                    {meta.title}
-                  </p>
-                  <p className="mt-0.5 font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                    {bestVal !== undefined ? `${mt.best} ${bestVal} ${meta.unit}` : mt.noRecord}
+                <div className="relative aspect-[16/10] w-full overflow-hidden">
+                  <MiniGameArt
+                    variant={id}
+                    className="h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+                  />
+                </div>
+
+                <div className="flex flex-1 flex-col p-5 sm:p-6">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                        {bestVal !== undefined
+                          ? `${mt.best} ${bestVal} ${meta.unit}`
+                          : mt.noRecord}
+                      </p>
+                      <h2 className="font-display mt-1 text-xl font-bold text-slate-900 transition-colors group-hover:text-amber-600 dark:text-slate-50 dark:group-hover:text-amber-300 sm:text-2xl">
+                        {meta.title}
+                      </h2>
+                    </div>
+                    <span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-800 transition-colors group-hover:bg-amber-500 group-hover:text-slate-950 dark:bg-white/8 dark:text-slate-100 dark:group-hover:bg-amber-400 dark:group-hover:text-slate-950">
+                      <span>{isAr ? 'العب' : 'Play'}</span>
+                      <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  </div>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                    {meta.short}
                   </p>
                 </div>
               </button>
             );
           })}
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* Krillion / Minerle Quick Strip for all 20 games */}
-      <section className="border-b border-slate-200 py-10 dark:border-white/8">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="font-display flex items-center gap-2 text-xl font-bold text-slate-900 dark:text-slate-50">
-              <Pickaxe className="h-5 w-5 text-amber-500" aria-hidden="true" />
-              <span>
-                {lang === 'ar'
-                  ? 'كريليون (الحفّار) — 300 سؤال تتجدد يومياً'
-                  : 'Krillion Miner — 300 Daily-Rotating Prompts'}
-              </span>
-            </h2>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              {lang === 'ar'
-                ? 'تتغير الأسئلة تلقائياً كل يوم (7 أسئلة بكل جولة) — كل ما كانت إجابتك أندر زادت نقاطك وحفرت أعمق!'
-                : 'Fresh 7-question lineup rotates daily across all 20 games — rarer answers earn higher points and dig deeper!'}
-            </p>
-          </div>
+      {/* TAB 3: GROUP GAMES — Side-by-side right & left showcase */}
+      {activeTab === 'group' && (
+        <section className="animate-fade-up grid grid-cols-1 gap-7 sm:grid-cols-2 lg:gap-8">
           <button
             type="button"
-            onClick={() => onOpenKrillion()}
-            className="inline-flex items-center gap-1 self-start text-sm font-semibold text-amber-600 transition-colors hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-300 sm:self-auto cursor-pointer whitespace-nowrap shrink-0"
+            onClick={() => onOpenGroupGame('mafia')}
+            className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-rose-500/60 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-white/8 dark:bg-[#141821] dark:hover:border-rose-400/50 dark:hover:bg-[#191F2B] cursor-pointer ${
+              isAr ? 'text-right' : 'text-left'
+            }`}
           >
-            <span>{lang === 'ar' ? 'فتح كريليون والعشوائي' : 'Open Krillion Hub'}</span>
-            <ForwardArrow className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-5">
-          {GAMES.map((game) => {
-            const best = krillionBests[game.id] ?? 0;
-            return (
-              <button
-                key={`kr-${game.id}`}
-                type="button"
-                onClick={() => onOpenKrillion(game.id)}
-                className="group flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-start transition-all duration-150 hover:border-amber-500/70 hover:bg-amber-500/5 dark:border-white/8 dark:bg-[#151921] dark:hover:border-amber-400/50 cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <p className="font-display truncate text-xs font-bold text-slate-900 group-hover:text-amber-600 dark:text-slate-100 dark:group-hover:text-amber-300">
-                    {lang === 'en' ? game.titleEn : game.titleAr}
+            <VisualCardImage
+              src="/src/assets/images/cover_among_us_1798286033193.jpg"
+              alt={isAr ? 'لعبة المافيا' : 'Mafia Party Game'}
+              fallbackGradient="from-rose-700 via-slate-900 to-indigo-950"
+              titleFallback={isAr ? 'لعبة المافيا' : 'Mafia'}
+            />
+            <div className="flex flex-1 flex-col p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {isAr ? '4 إلى 10 لاعبين · 6 مواضيع مختلفة' : '4–10 Players · 6 Themes'}
                   </p>
-                  <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400" dir="ltr">
-                    {best > 0 ? `${best}m` : lang === 'ar' ? '7 أسئلة' : '7 Qs'}
-                  </p>
+                  <h2 className="font-display mt-1 text-2xl font-bold text-slate-900 transition-colors group-hover:text-rose-600 dark:text-slate-50 dark:group-hover:text-rose-400">
+                    {isAr ? 'لعبة المافيا' : 'Mafia Party Game'}
+                  </h2>
                 </div>
-                <Pickaxe className="h-3.5 w-3.5 shrink-0 text-amber-500/70 group-hover:text-amber-500" aria-hidden="true" />
-              </button>
-            );
-          })}
-        </div>
-      </section>
+                <span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-bold text-white transition-colors group-hover:bg-rose-500">
+                  <span>{isAr ? 'العب' : 'Play'}</span>
+                  <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                {isAr
+                  ? 'اكتب أسماء أصدقائك ومرّر الجهاز ليعرف كل لاعب دوره سراً (مافيا، طبيب، محقق، مواطن)، ثم عيشوا جولات الليل والتصويت النهاري.'
+                  : 'Enter your friends’ names, pass the device for secret roles (Mafia, Doctor, Detective, Citizen), and vote through Night and Day rounds.'}
+              </p>
+            </div>
+          </button>
 
-      {/* Games Catalog */}
-      <section id="games-catalog" className="scroll-mt-24 pt-12">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-50">
-              {t.catalogTitle}
-            </h2>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              {t.catalogSubtitle}
-            </p>
+          <button
+            type="button"
+            onClick={() => onOpenGroupGame('huroof')}
+            className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-emerald-500/60 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-white/8 dark:bg-[#141821] dark:hover:border-emerald-400/50 dark:hover:bg-[#191F2B] cursor-pointer ${
+              isAr ? 'text-right' : 'text-left'
+            }`}
+          >
+            <div className="relative aspect-[16/10] w-full overflow-hidden">
+              <MiniGameArt
+                variant="huroof"
+                className="h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+              />
+            </div>
+            <div className="flex flex-1 flex-col p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {isAr
+                      ? `فريقان أو ضد AI · ${HUROOF_TOTAL_COUNT.toLocaleString()} سؤال`
+                      : `2 Teams or vs AI · ${HUROOF_TOTAL_COUNT.toLocaleString()} Questions`}
+                  </p>
+                  <h2 className="font-display mt-1 text-2xl font-bold text-slate-900 transition-colors group-hover:text-emerald-600 dark:text-slate-50 dark:group-hover:text-emerald-400">
+                    {isAr ? 'حروف مع عزيز' : 'Huroof with Aziz'}
+                  </h2>
+                </div>
+                <span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition-colors group-hover:bg-emerald-500">
+                  <span>{isAr ? 'العب' : 'Play'}</span>
+                  <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                {isAr
+                  ? 'لوحة سداسية 5×5 حقيقية! خصص أسماء الفرق وألوانها، وأجب عن أسئلة الحروف الـ 28 لتوصيل طريق فريقك للفوز.'
+                  : 'Authentic 5×5 honeycomb grid! Customize team names and colors, answer questions across 28 Arabic letters, and connect your path to win.'}
+              </p>
+            </div>
+          </button>
+        </section>
+      )}
+
+      {/* TAB 4: QUIZZES — Dedicated tab with category filter + 2-column visual image grid */}
+      {activeTab === 'quizzes' && (
+        <section className="animate-fade-up">
+          {/* Quiet stats + category filter bar */}
+          <div className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-6 text-sm">
+              <div>
+                <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-slate-50">
+                  {summary.gamesPlayed}/{GAMES.length}
+                </span>{' '}
+                <span className="text-slate-500 dark:text-slate-400">{t.statPlayed}</span>
+              </div>
+              <div>
+                <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-slate-50">
+                  {summary.avgBest !== null ? `${summary.avgBest}%` : '—'}
+                </span>{' '}
+                <span className="text-slate-500 dark:text-slate-400">{t.statAvg}</span>
+              </div>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label={t.catalogTitle}
+              className="flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-white/6 dark:bg-[#151921]"
+            >
+              {FILTER_IDS.map((catId) => {
+                const isActive = activeCategory === catId;
+                return (
+                  <button
+                    key={catId}
+                    role="tab"
+                    aria-selected={isActive}
+                    type="button"
+                    onClick={() => setActiveCategory(catId)}
+                    className={`whitespace-nowrap shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                      isActive
+                        ? 'bg-white text-slate-900 shadow-sm dark:bg-[#232A38] dark:text-amber-300 dark:shadow-none'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {getCategoryLabel(catId, lang, GAMES.length)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Interactive category filter controls */}
-          <div
-            role="tablist"
-            aria-label={t.catalogTitle}
-            className="flex items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-white/6 dark:bg-[#151921]"
-          >
-            {FILTER_IDS.map((catId) => {
-              const isActive = activeCategory === catId;
+          {/* 2-column alternating visual quiz cards */}
+          <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:gap-8">
+            {filteredQuizzes.map((game) => {
+              const gameStats = stats[game.id];
+              const enMeta = GAME_EN_META[game.id];
+              const displayTitle = lang === 'en' ? game.titleEn : game.titleAr;
+              const displayCategory =
+                lang === 'en' ? (enMeta?.categoryLabel ?? game.categoryLabel) : game.categoryLabel;
+              const displayDesc =
+                lang === 'en' ? (enMeta?.description ?? game.description) : game.description;
+
               return (
                 <button
-                  key={catId}
-                  role="tab"
-                  aria-selected={isActive}
+                  key={game.id}
                   type="button"
-                  onClick={() => setActiveCategory(catId)}
-                  className={`whitespace-nowrap shrink-0 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
-                    isActive
-                      ? 'bg-white text-amber-600 shadow-sm dark:bg-[#232A38] dark:text-amber-400 dark:shadow-none'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  onClick={() => onSelectGame(game)}
+                  className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-amber-500/60 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/8 dark:bg-[#141821] dark:hover:border-amber-400/50 dark:hover:bg-[#191F2B] cursor-pointer ${
+                    isAr ? 'text-right' : 'text-left'
                   }`}
                 >
-                  {getCategoryLabel(catId, lang, GAMES.length)}
+                  <GameCover game={game} className="aspect-[16/10] w-full" />
+
+                  <div className="flex flex-1 flex-col p-5 sm:p-6">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {displayCategory} ·{' '}
+                          <span className="tabular-nums">{t.questionsUnit(game.questions.length)}</span>
+                        </p>
+                        <h2 className="font-display mt-1 text-xl font-bold text-slate-900 transition-colors group-hover:text-amber-600 dark:text-slate-50 dark:group-hover:text-amber-300 sm:text-2xl">
+                          {displayTitle}
+                        </h2>
+                      </div>
+                      <span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-800 transition-colors group-hover:bg-amber-500 group-hover:text-slate-950 dark:bg-white/8 dark:text-slate-100 dark:group-hover:bg-amber-400 dark:group-hover:text-slate-950">
+                        <span>{t.startShort}</span>
+                        <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                    </div>
+
+                    <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                      {displayDesc}
+                    </p>
+
+                    <div className="mt-auto pt-4 text-xs">
+                      {gameStats ? (
+                        <span className="tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                          {t.bestLabel} {gameStats.bestScore}/{gameStats.bestTotal} ({gameStats.bestPercentage}%)
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500">{t.notPlayed}</span>
+                      )}
+                      {krillionBests[game.id] > 0 && (
+                        <>
+                          <span className="mx-2 text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                            {isAr ? `كريليون ${krillionBests[game.id]}m` : `Krillion ${krillionBests[game.id]}m`}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </button>
               );
             })}
           </div>
-        </div>
 
-        {/* 4-column desktop grid */}
-        <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {filteredGames.map((game) => {
-            const gameStats = stats[game.id];
-            const enMeta = GAME_EN_META[game.id];
-            const displayTitle = lang === 'en' ? game.titleEn : game.titleAr;
-            const secondaryTitle = lang === 'en' ? game.titleAr : game.titleEn;
-            const displayCategory =
-              lang === 'en' ? (enMeta?.categoryLabel ?? game.categoryLabel) : game.categoryLabel;
-            const displayDesc =
-              lang === 'en' ? (enMeta?.description ?? game.description) : game.description;
-
-            return (
-              <button
-                key={game.id}
-                type="button"
-                onClick={() => onSelectGame(game)}
-                className={`group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-500/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:border-white/8 dark:bg-[#151921] dark:hover:border-amber-400/45 dark:hover:bg-[#191E28] dark:hover:shadow-none cursor-pointer ${
-                  lang === 'ar' ? 'text-right' : 'text-left'
-                }`}
-              >
-                <GameCover game={game} className="aspect-[4/3] w-full">
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent dark:from-[#151921]/85" />
-                </GameCover>
-
-                <div className="flex flex-1 flex-col p-4">
-                  <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    <span>{displayCategory}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">{t.questionsUnit(game.questions.length)}</span>
-                  </div>
-
-                  <h3 className="font-display mt-1.5 text-lg font-bold text-slate-900 transition-colors group-hover:text-amber-600 dark:text-slate-50 dark:group-hover:text-amber-300">
-                    {displayTitle}
-                  </h3>
-                  <p className="font-mono text-[11px] text-slate-500">{secondaryTitle}</p>
-
-                  <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                    {displayDesc}
-                  </p>
-
-                  <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs dark:border-white/6 mt-4">
-                    {gameStats ? (
-                      <span className="tabular-nums font-medium text-emerald-600 dark:text-emerald-400">
-                        {t.bestLabel} {gameStats.bestScore}/{gameStats.bestTotal} ({gameStats.bestPercentage}%)
-                      </span>
-                    ) : (
-                      <span className="text-slate-400 dark:text-slate-500">{t.notPlayed}</span>
-                    )}
-                    <span
-                      className={`inline-flex items-center gap-1 font-semibold text-amber-600 transition-transform duration-150 dark:text-amber-400 ${
-                        lang === 'ar'
-                          ? 'group-hover:-translate-x-0.5'
-                          : 'group-hover:translate-x-0.5'
-                      }`}
-                    >
-                      <span>{t.startShort}</span>
-                      <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* How It Works Section */}
-      <section
-        id="how-it-works"
-        className="scroll-mt-24 mt-20 border-t border-slate-200 pt-12 dark:border-white/8"
-      >
-        <div className="max-w-xl">
-          <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-50">
-            {t.howTitle}
-          </h2>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
-            {t.howSubtitle}
-          </p>
-        </div>
-
-        <div className="mt-8 grid grid-cols-1 gap-8 md:grid-cols-3">
-          <div className="border-t border-slate-200 pt-5 dark:border-white/10">
-            <p className="font-mono tabular-nums text-xs font-semibold text-amber-600 dark:text-amber-400">
-              01.
-            </p>
-            <h3 className="font-display mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {t.step1Title}
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              {t.step1Body}
-            </p>
+          {/* Quick Krillion daily trivia shortcut */}
+          <div className="mt-12 flex flex-col items-start justify-between gap-4 rounded-2xl border border-amber-500/30 bg-amber-500/8 p-6 sm:flex-row sm:items-center dark:border-amber-400/25 dark:bg-amber-400/6">
+            <div>
+              <h3 className="font-display flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-50">
+                <Pickaxe className="h-5 w-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <span>
+                  {isAr ? 'تحدي كريليون اليومي — 300 سؤال' : 'Daily Krillion Challenge — 300 Prompts'}
+                </span>
+              </h3>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                {isAr
+                  ? 'كل ما كانت إجابتك أندر تحفر أعمق وتكسب نقاطاً أكثر عبر جميع الألعاب الـ 20.'
+                  : 'Rarer answers dig deeper and score higher across all 20 games.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenKrillion()}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 cursor-pointer"
+            >
+              <span>{isAr ? 'افتح كريليون' : 'Open Krillion'}</span>
+              <ForwardArrow className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-          <div className="border-t border-slate-200 pt-5 dark:border-white/10">
-            <p className="font-mono tabular-nums text-xs font-semibold text-amber-600 dark:text-amber-400">
-              02.
-            </p>
-            <h3 className="font-display mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {t.step2Title}
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              {t.step2Body}
-            </p>
-          </div>
-          <div className="border-t border-slate-200 pt-5 dark:border-white/10">
-            <p className="font-mono tabular-nums text-xs font-semibold text-amber-600 dark:text-amber-400">
-              03.
-            </p>
-            <h3 className="font-display mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {t.step3Title}
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              {t.step3Body}
-            </p>
-          </div>
-        </div>
+        </section>
+      )}
+
+      {/* Subtle cross-section switcher footer for smooth discovery */}
+      <section className="mt-16 flex flex-wrap items-center justify-center gap-2 border-t border-slate-200 pt-8 dark:border-white/8">
+        {(['main', 'mini', 'group', 'quizzes'] as HomeTab[])
+          .filter((tab) => tab !== activeTab)
+          .map((tab) => (
+            <button
+              key={`jump-${tab}`}
+              type="button"
+              onClick={() => onSelectTab(tab)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-amber-500/60 hover:text-amber-600 dark:border-white/10 dark:bg-white/4 dark:text-slate-300 dark:hover:border-amber-400/50 dark:hover:text-amber-300 cursor-pointer"
+            >
+              <span>
+                {tab === 'main'
+                  ? isAr ? 'الألعاب الرئيسية' : 'Main Games'
+                  : tab === 'mini'
+                    ? isAr ? 'الميني جيمز' : 'Mini Games'
+                    : tab === 'group'
+                      ? isAr ? 'الألعاب الجماعية' : 'Group Games'
+                      : isAr ? 'الأسئلة' : 'Quizzes'}
+              </span>
+              <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ))}
       </section>
     </main>
   );
